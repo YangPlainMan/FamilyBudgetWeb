@@ -70,6 +70,12 @@ export const UserIcon = ({ size = 20, className }: IconProps) => (
   </svg>
 )
 
+export const RefreshIcon = ({ size = 20, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
+  </svg>
+)
+
 export const TrashIcon = ({ size = 16, className }: IconProps) => (
   <svg {...base(size)} className={className}>
     <path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15" />

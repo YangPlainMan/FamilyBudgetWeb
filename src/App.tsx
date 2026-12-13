@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
+import { useRegisterSW } from 'virtual:pwa-register/react'
 import { supabase } from './lib/supabase'
 import Login from './components/Login'
 import Home from './components/Home'
@@ -48,6 +49,60 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('home')
   const [showAdd, setShowAdd] = useState(false)
   const [showAccount, setShowAccount] = useState(false)
+  const swRegistration = useRef<ServiceWorkerRegistration | null>(null)
+
+  const {
+    needRefresh: [needRefresh, setNeedRefresh],
+    updateServiceWorker
+  } = useRegisterSW({
+    immediate: true,
+    onRegisteredSW(_url, registration) {
+      swRegistration.current = registration ?? null
+    }
+  })
+
+  const buildId = import.meta.env.VITE_BUILD_ID || 'dev'
+
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState === 'visible') {
+        void swRegistration.current?.update()
+      }
+    }
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('focus', check)
+    const timer = window.setInterval(check, 30 * 60 * 1000)
+    return () => {
+      document.removeEventListener('visibilitychange', check)
+      window.removeEventListener('focus', check)
+      window.clearInterval(timer)
+    }
+  }, [])
+
+  const checkForUpdates = async () => {
+    try {
+      await swRegistration.current?.update()
+    } catch {
+      // Ignore: the next load will try again.
+    }
+  }
+
+  const forceRefresh = async () => {
+    try {
+      if ('serviceWorker' in navigator) {
+        const registrations = await navigator.serviceWorker.getRegistrations()
+        await Promise.all(
+          registrations.map((registration) => registration.unregister())
+        )
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys()
+        await Promise.all(keys.map((key) => caches.delete(key)))
+      }
+    } finally {
+      window.location.reload()
+    }
+  }
 
   useEffect(() => {
     let mounted = true
@@ -221,6 +276,23 @@ export default function App() {
 
   return (
     <div className="app">
+      {needRefresh && (
+        <div className="update-banner">
+          <span>发现新版本</span>
+          <div className="update-actions">
+            <button onClick={() => void updateServiceWorker(true)}>
+              立即更新
+            </button>
+            <button
+              className="ghost"
+              onClick={() => setNeedRefresh(false)}
+            >
+              稍后
+            </button>
+          </div>
+        </div>
+      )}
+
       {error && (
         <div className="alert error dismissible">
           <span>{error}</span>
@@ -288,6 +360,9 @@ export default function App() {
           userId={session.user.id}
           displayName={accountName}
           avatarInitial={avatarInitial}
+          buildId={buildId}
+          onCheckUpdate={checkForUpdates}
+          onForceRefresh={forceRefresh}
           onClose={() => setShowAccount(false)}
           onOpenBudget={() => {
             setShowAccount(false)

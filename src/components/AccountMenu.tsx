@@ -1,6 +1,7 @@
 import {
   CloseIcon,
   DownloadIcon,
+  RefreshIcon,
   SettingsIcon,
   UserIcon
 } from './Icons'
@@ -10,9 +11,12 @@ interface AccountMenuProps {
   userId: string
   displayName: string
   avatarInitial: string
+  buildId: string
   onClose: () => void
   onOpenBudget: () => void
   onOpenData: () => void
+  onCheckUpdate: () => void
+  onForceRefresh: () => void
   onSignOut: () => void
 }
 
@@ -21,9 +25,12 @@ export default function AccountMenu({
   userId,
   displayName,
   avatarInitial,
+  buildId,
   onClose,
   onOpenBudget,
   onOpenData,
+  onCheckUpdate,
+  onForceRefresh,
   onSignOut
 }: AccountMenuProps) {
   return (
@@ -54,14 +61,35 @@ export default function AccountMenu({
             <DownloadIcon />
             <span>导入 / 导出数据</span>
           </button>
+          <button className="menu-row" onClick={onCheckUpdate}>
+            <RefreshIcon />
+            <span>检查更新</span>
+          </button>
+          <button
+            className="menu-row"
+            onClick={() => {
+              if (
+                window.confirm(
+                  '清除本机网页缓存并重新加载？云端数据不会受影响。'
+                )
+              ) {
+                onForceRefresh()
+              }
+            }}
+          >
+            <RefreshIcon />
+            <span>强制刷新（清除缓存）</span>
+          </button>
           <button className="menu-row" onClick={onSignOut}>
             <UserIcon />
             <span>退出登录</span>
           </button>
         </div>
 
+        <p className="muted small">版本 {buildId.slice(0, 7)}</p>
         <p className="muted small">
-          登录后可在手机和电脑同时访问同一份数据。
+          登录后可在手机和电脑同时访问同一份数据。更新后仍显示旧版本时，
+          使用“强制刷新”；数据在云端，不会丢失。
         </p>
       </div>
     </div>
