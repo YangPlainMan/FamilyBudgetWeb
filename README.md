@@ -60,6 +60,25 @@ npm run dev
 
 打开 `http://127.0.0.1:5173/`。
 
+## 多 Agent 开发流程
+
+项目内配置了三个 Claude Code 角色：
+
+- `.claude/agents/requirement-analyst.md`：拆需求、写验收标准，只读；
+- `.claude/agents/implementer.md`：实现并跑构建/测试，不提交；
+- `.claude/agents/reviewer.md`：独立审查 diff，含安全硬门禁，不修改代码。
+
+使用方式：
+
+```text
+/ship 给分类预算增加年度结转
+```
+
+流程为：需求 → 实现 → 审查（安全不通过也算失败）→ 修复复审（最多 3 轮）
+→ 通过后整个 milestone 只提交一次并发布。审查失败期间不 commit、不 push。
+
+新建的 agent/command 可能需要在新会话中才会被加载。
+
 ## Supabase 配置
 
 默认使用已部署的 BudgetApp 项目，配置在 `src/lib/supabase.ts`。
