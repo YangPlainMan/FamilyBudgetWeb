@@ -2,6 +2,9 @@
 
 家庭预算记账 PWA。免费、无 7 天签名限制、可安装到手机主屏幕、支持多设备。
 
+- 线上地址：https://yangplainman.github.io/FamilyBudgetWeb/
+- GitHub：https://github.com/YangPlainMan/FamilyBudgetWeb
+
 - 前端：React + TypeScript + Vite + `vite-plugin-pwa`
 - 后端：Supabase（Auth + PostgreSQL + RLS）
 - 部署：GitHub Pages
@@ -51,39 +54,39 @@ service_role / secret key 放进前端。
 
 ## 部署到 GitHub Pages
 
-GitHub 免费账号的 Pages 需要 **public 仓库**。
+已经部署完成，当前状态：
 
-1. 在 GitHub 创建仓库，例如 `FamilyBudgetWeb`；
-2. 本地初始化并推送：
+```text
+仓库：https://github.com/YangPlainMan/FamilyBudgetWeb（public）
+Pages：https://yangplainman.github.io/FamilyBudgetWeb/
+工作流：.github/workflows/deploy.yml（每次 push main 自动部署）
+```
+
+以后更新只需要：
 
 ```bash
 cd /Users/yang/reader/FamilyBudgetWeb
-git init
 git add .
-git commit -m "Initial FamilyBudget web PWA"
-git branch -M main
-git remote add origin git@github.com:<你的账号>/FamilyBudgetWeb.git
-git push -u origin main
+git commit -m "描述改动"
+git push
 ```
 
-3. 仓库 Settings → Pages → Source 选择 **GitHub Actions**；
-4. 每次 push 到 `main`，`.github/workflows/deploy.yml` 自动构建部署；
-5. 访问 `https://<账号>.github.io/FamilyBudgetWeb/`。
+GitHub Actions 会自动构建并发布；手机上刷新页面即可，
+添加到主屏幕的 PWA 也会自动更新。
 
 工作流会把仓库名作为 `BASE_PATH`。如果部署到 `<账号>.github.io`
 根仓库或自定义域名，把工作流里的 `BASE_PATH` 改成 `/`。
 
 ### Supabase Auth URL
 
-在 Supabase 控制台：
+已在 Supabase 控制台配置：
 
-```
-Authentication → URL Configuration
-Site URL: https://<账号>.github.io/FamilyBudgetWeb/
-Redirect URLs: 同上
+```text
+Site URL: https://yangplainman.github.io/FamilyBudgetWeb/
+Redirect URLs: 上述地址 + http://localhost:5173 + http://127.0.0.1:5173
 ```
 
-这样注册确认邮件会回到网页版。
+注册确认邮件会回到网页版。
 
 ## iPhone 安装
 
