@@ -4,6 +4,8 @@
 
 - 线上地址：https://yangplainman.github.io/FamilyBudgetWeb/
 - GitHub：https://github.com/YangPlainMan/FamilyBudgetWeb
+- 提交记录：https://github.com/YangPlainMan/FamilyBudgetWeb/commits/main
+- 更新说明：[CHANGELOG.md](CHANGELOG.md)
 
 - 前端：React + TypeScript + Vite + `vite-plugin-pwa`
 - 后端：Supabase（Auth + PostgreSQL + RLS）
