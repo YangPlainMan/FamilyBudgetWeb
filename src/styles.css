@@ -661,6 +661,11 @@ p {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 12px 8px;
+  align-content: start;
+  grid-auto-rows: 85px;
+  /* Reserve four rows so switching to the shorter income category list does
+     not move the amount/date/note fields. */
+  min-height: 376px;
 }
 
 .category-tile {
@@ -739,7 +744,8 @@ p {
   outline: none;
   min-width: 0;
   width: 120px;
-  font-size: 15px;
+  /* >=16px prevents iOS Safari from zooming the whole page on focus. */
+  font-size: 16px;
 }
 
 /* ---------- budget settings ---------- */
@@ -806,6 +812,7 @@ p {
   text-align: right;
   background: rgba(255, 255, 255, 0.8);
   outline: none;
+  font-size: 16px;
 }
 
 /* ---------- charts ---------- */
@@ -882,13 +889,36 @@ p {
 
 .pie-graph {
   position: relative;
-  width: 220px;
+  width: 240px;
+  max-width: 100%;
   margin: 0 auto;
 }
 
 .pie-graph svg {
   width: 100%;
   display: block;
+  overflow: visible;
+}
+
+.pie-hint {
+  text-align: center;
+  margin-bottom: 2px;
+}
+
+.pie-selected-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.1;
+  max-width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pie-selected-meta {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.15;
 }
 
 .pie-center {

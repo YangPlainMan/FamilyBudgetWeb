@@ -163,7 +163,6 @@ export default function AddTransaction({
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
             placeholder="金额"
-            autoFocus
           />
         </div>
 

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   displayName,
   emojiFor,
@@ -95,6 +96,42 @@ export const SpendingBarChart = ({
   </div>
 )
 
+const SIZE = 240
+const CENTER = SIZE / 2
+const OUTER = 100
+const INNER = 56
+const POP = 9
+
+const polar = (radius: number, angleDegrees: number) => {
+  const angle = (angleDegrees * Math.PI) / 180
+  return {
+    x: CENTER + radius * Math.cos(angle),
+    y: CENTER + radius * Math.sin(angle)
+  }
+}
+
+const donutPath = (start: number, end: number) => {
+  const largeArc = end - start > 180 ? 1 : 0
+  const outerStart = polar(OUTER, start)
+  const outerEnd = polar(OUTER, end)
+  const innerEnd = polar(INNER, end)
+  const innerStart = polar(INNER, start)
+
+  return [
+    `M ${outerStart.x} ${outerStart.y}`,
+    `A ${OUTER} ${OUTER} 0 ${largeArc} 1 ${outerEnd.x} ${outerEnd.y}`,
+    `L ${innerEnd.x} ${innerEnd.y}`,
+    `A ${INNER} ${INNER} 0 ${largeArc} 0 ${innerStart.x} ${innerStart.y}`,
+    'Z'
+  ].join(' ')
+}
+
+const percentLabel = (cents: number, total: number) => {
+  if (total <= 0) return '0%'
+  const value = (cents / total) * 100
+  return Number.isInteger(value) ? `${value}%` : `${value.toFixed(1)}%`
+}
+
 export const SpendingPieChart = ({
   items,
   total
@@ -102,67 +139,108 @@ export const SpendingPieChart = ({
   items: SpendingItem[]
   total: number
 }) => {
+  const [selected, setSelected] = useState<string | null>(null)
   const slices = buildSlices(items)
   const sliceTotal = slices.reduce((sum, slice) => sum + slice.cents, 0)
-  const radius = 82
-  const circumference = 2 * Math.PI * radius
-  let offset = 0
+
+  let angle = -90
+  const geometry = slices.map((slice) => {
+    const sweep = (slice.cents / Math.max(sliceTotal, 1)) * 360
+    const gap = slices.length > 1 ? 0.7 : 0
+    const start = angle + gap
+    const end = angle + sweep - gap
+    const mid = angle + sweep / 2
+    angle += sweep
+    return {
+      ...slice,
+      start,
+      end: Math.max(end, start + 0.2),
+      mid,
+      path: donutPath(start, Math.max(end, start + 0.2))
+    }
+  })
+
+  const selectedSlice = geometry.find((slice) => slice.name === selected)
 
   return (
     <div className="pie-wrap">
+      <p className="muted small pie-hint">点按扇形查看分类、占比和金额</p>
       <div className="pie-graph">
-        <svg viewBox="0 0 220 220">
+        <svg
+          viewBox={`0 0 ${SIZE} ${SIZE}`}
+          onClick={() => setSelected(null)}
+          role="group"
+          aria-label="分类支出饼图"
+        >
           <circle
-            cx="110"
-            cy="110"
-            r={radius}
+            cx={CENTER}
+            cy={CENTER}
+            r={(OUTER + INNER) / 2}
             fill="none"
-            stroke="rgba(0,0,0,0.06)"
-            strokeWidth="44"
+            stroke="rgba(0,0,0,0.05)"
+            strokeWidth={OUTER - INNER}
           />
-          {slices.map((slice) => {
-            const fraction = slice.cents / Math.max(sliceTotal, 1)
-            const dash = Math.max(0, fraction * circumference - 2)
-            const dashOffset = -offset
-            offset += fraction * circumference
+          {geometry.map((slice) => {
+            const isSelected = selected === slice.name
+            const midRadians = (slice.mid * Math.PI) / 180
+            const dx = isSelected ? Math.cos(midRadians) * POP : 0
+            const dy = isSelected ? Math.sin(midRadians) * POP : 0
             return (
-              <circle
+              <path
                 key={slice.name}
-                cx="110"
-                cy="110"
-                r={radius}
-                fill="none"
-                stroke={slice.color}
-                strokeWidth="44"
-                strokeDasharray={`${dash} ${circumference - dash}`}
-                strokeDashoffset={dashOffset}
-                transform="rotate(-90 110 110)"
+                d={slice.path}
+                fill={slice.color}
+                stroke="#ffffff"
+                strokeWidth="2"
+                tabIndex={0}
+                role="button"
+                aria-label={`${slice.label}，${percentLabel(
+                  slice.cents,
+                  sliceTotal
+                )}，${money(slice.cents)} 元`}
+                style={{
+                  cursor: 'pointer',
+                  transition: 'transform 160ms ease',
+                  transformOrigin: `${CENTER}px ${CENTER}px`,
+                  transform: isSelected
+                    ? `translate(${dx}px, ${dy}px) scale(1.02)`
+                    : 'translate(0, 0) scale(1)'
+                }}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setSelected(isSelected ? null : slice.name)
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault()
+                    setSelected(isSelected ? null : slice.name)
+                  }
+                }}
               />
             )
           })}
         </svg>
-        <div className="pie-center">
-          <span className="muted small">本月支出</span>
-          <strong>¥{money(sliceTotal)}</strong>
-        </div>
-      </div>
 
-      <div className="pie-legend">
-        {slices.map((slice) => {
-          const percent =
-            sliceTotal > 0 ? Math.round((slice.cents / sliceTotal) * 100) : 0
-          return (
-            <div className="legend-row" key={slice.name}>
-              <span
-                className="legend-dot"
-                style={{ background: slice.color }}
-              />
-              <span>{slice.label}</span>
-              <span className="muted small">{percent}%</span>
-              <span className="legend-amount">¥{money(slice.cents)}</span>
-            </div>
-          )
-        })}
+        <div className="pie-center" aria-live="polite">
+          {selectedSlice ? (
+            <>
+              <span className="pie-selected-title">
+                {selectedSlice.label}
+              </span>
+              <span className="pie-selected-meta">
+                {percentLabel(selectedSlice.cents, sliceTotal)}
+              </span>
+              <span className="pie-selected-meta">
+                ¥{money(selectedSlice.cents)}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="muted small">本月支出</span>
+              <strong>¥{money(sliceTotal)}</strong>
+            </>
+          )}
+        </div>
       </div>
     </div>
   )
