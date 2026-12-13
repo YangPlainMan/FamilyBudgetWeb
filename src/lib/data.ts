@@ -336,6 +336,56 @@ export const updateProfileName = async (
   if (error) throw new Error(errorMessage(error))
 }
 
+export const renameHousehold = async (
+  householdId: string,
+  name: string
+): Promise<void> => {
+  const trimmed = name.trim()
+  if (!trimmed) throw new Error('家庭名称不能为空')
+  const { data, error } = await supabase
+    .from('households')
+    .update({ name: trimmed })
+    .eq('id', householdId)
+    .select('id')
+  if (error) throw new Error(errorMessage(error))
+  if (!data || data.length === 0) {
+    throw new Error('没有权限修改家庭名称')
+  }
+}
+
+export const removeHouseholdMember = async (
+  householdId: string,
+  userId: string
+): Promise<void> => {
+  const { data, error } = await supabase
+    .from('household_members')
+    .delete()
+    .eq('household_id', householdId)
+    .eq('user_id', userId)
+    .select('user_id')
+  if (error) throw new Error(errorMessage(error))
+  if (!data || data.length === 0) {
+    throw new Error('没有权限移除该成员（所有者不能被移除）')
+  }
+}
+
+export const updateMemberRole = async (
+  householdId: string,
+  userId: string,
+  role: 'admin' | 'member'
+): Promise<void> => {
+  const { data, error } = await supabase
+    .from('household_members')
+    .update({ role })
+    .eq('household_id', householdId)
+    .eq('user_id', userId)
+    .select('user_id')
+  if (error) throw new Error(errorMessage(error))
+  if (!data || data.length === 0) {
+    throw new Error('没有权限修改该成员角色')
+  }
+}
+
 export const loadMembers = async (
   householdId: string,
   currentUserId?: string
@@ -664,6 +714,43 @@ export const addTransaction = async (
     visibility: 'household'
   })
   if (error) throw new Error(errorMessage(error))
+}
+
+export const updateTransaction = async (
+  householdId: string,
+  transactionId: string,
+  input: {
+    type: TransactionType
+    amountCents: number
+    category: string
+    note: string
+    occurredOn: LocalDate
+    occurredAt: string
+  }
+): Promise<void> => {
+  const kind: CategoryKind = input.type === 'income' ? 'income' : 'expense'
+  const categoryMap = await ensureCategories(householdId, [
+    { name: input.category, kind }
+  ])
+  const categoryId = categoryMap.get(canonicalId(input.category)) ?? null
+
+  const { data, error } = await supabase
+    .from('transactions')
+    .update({
+      type: input.type,
+      amount_cents: input.amountCents,
+      category_id: categoryId,
+      occurred_at: input.occurredAt,
+      occurred_on: isoDate(input.occurredOn),
+      note: input.note
+    })
+    .eq('id', transactionId)
+    .select('id')
+
+  if (error) throw new Error(errorMessage(error))
+  if (!data || data.length === 0) {
+    throw new Error('没有权限修改这笔流水')
+  }
 }
 
 export const deleteTransaction = async (id: string): Promise<void> => {

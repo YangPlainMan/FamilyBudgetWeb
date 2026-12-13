@@ -30,6 +30,8 @@ interface HomeProps {
   avatarInitial: string
   memberNames: Record<string, string>
   canManageBudgets: boolean
+  canEditTransaction: (transaction: TransactionRecord) => boolean
+  onEditTransaction: (transaction: TransactionRecord) => void
   onPrev: () => void
   onNext: () => void
   onAdd: () => void
@@ -81,6 +83,8 @@ export default function Home({
   avatarInitial,
   memberNames,
   canManageBudgets,
+  canEditTransaction,
+  onEditTransaction,
   onPrev,
   onNext,
   onAdd,
@@ -271,31 +275,49 @@ export default function Home({
                   </span>
                 </div>
                 <div className="day-card">
-                  {group.items.map((transaction) => (
-                    <div className="transaction-row" key={transaction.id}>
-                      <span className="emoji-bubble">
-                        {emojiFor(transaction.category)}
-                      </span>
-                      <div className="transaction-main">
-                        <span>{displayName(transaction.category)}</span>
-                        <span className="muted small">
-                          {timeLabel(transaction.occurredAt)}
-                          {transaction.createdBy &&
-                          memberNames[transaction.createdBy]
-                            ? ` · ${memberNames[transaction.createdBy]}`
-                            : ''}
+                  {group.items.map((transaction) => {
+                    const editable = canEditTransaction(transaction)
+                    const content = (
+                      <>
+                        <span className="emoji-bubble">
+                          {emojiFor(transaction.category)}
                         </span>
-                      </div>
-                      <span
-                        className={`transaction-amount ${
-                          transaction.type === 'income' ? 'income' : ''
-                        }`}
+                        <div className="transaction-main">
+                          <span>{displayName(transaction.category)}</span>
+                          <span className="muted small">
+                            {timeLabel(transaction.occurredAt)}
+                            {transaction.createdBy &&
+                            memberNames[transaction.createdBy]
+                              ? ` · ${memberNames[transaction.createdBy]}`
+                              : ''}
+                          </span>
+                        </div>
+                        <span
+                          className={`transaction-amount ${
+                            transaction.type === 'income' ? 'income' : ''
+                          }`}
+                        >
+                          {transaction.type === 'income' ? '+' : '-'}¥
+                          {money(transaction.amountCents)}
+                        </span>
+                        {editable && <span className="row-chevron">›</span>}
+                      </>
+                    )
+
+                    return editable ? (
+                      <button
+                        className="transaction-row editable"
+                        key={transaction.id}
+                        onClick={() => onEditTransaction(transaction)}
                       >
-                        {transaction.type === 'income' ? '+' : '-'}¥
-                        {money(transaction.amountCents)}
-                      </span>
-                    </div>
-                  ))}
+                        {content}
+                      </button>
+                    ) : (
+                      <div className="transaction-row" key={transaction.id}>
+                        {content}
+                      </div>
+                    )
+                  })}
                 </div>
               </div>
             )

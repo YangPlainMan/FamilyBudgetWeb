@@ -42,6 +42,32 @@ export const builtInCategories = [...expenseCategories, ...incomeCategories]
 export const categoriesForKind = (kind: CategoryKind) =>
   kind === 'expense' ? expenseCategories : incomeCategories
 
+export interface CategorySourceRow {
+  name: string
+  kind: CategoryKind
+  icon: string | null
+}
+
+/// Built-in categories plus user/imported categories of the same kind.
+export const categoryOptions = (
+  custom: CategorySourceRow[],
+  kind: CategoryKind
+): CategoryDefinition[] => {
+  const base = categoriesForKind(kind)
+  const known = new Set(base.map((category) => category.id))
+  const extras = custom
+    .filter((row) => row.kind === kind && !known.has(canonicalId(row.name)))
+    .map((row) => ({
+      id: canonicalId(row.name),
+      displayName: displayName(row.name),
+      kind,
+      emoji: row.icon || emojiFor(row.name),
+      colorHex: colorFor(row.name),
+      sortOrder: 1000
+    }))
+  return [...base, ...extras]
+}
+
 const normalize = (value: string) => value.trim().toLowerCase()
 
 const aliasMap: Record<string, string> = {

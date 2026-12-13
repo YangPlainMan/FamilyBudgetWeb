@@ -561,6 +561,29 @@ p {
   border-bottom: 1px solid rgba(0, 0, 0, 0.05);
 }
 
+button.transaction-row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+}
+
+button.transaction-row.editable {
+  cursor: pointer;
+}
+
+button.transaction-row.editable:active {
+  opacity: 0.65;
+}
+
+.row-chevron {
+  color: var(--faint);
+  font-size: 17px;
+  line-height: 1;
+}
+
 .transaction-row:last-child {
   border-bottom: 0;
 }
@@ -580,13 +603,6 @@ p {
 
 .transaction-amount.income {
   color: var(--green);
-}
-
-.delete-button {
-  border: 0;
-  background: transparent;
-  color: var(--faint);
-  padding: 4px;
 }
 
 .fab {
@@ -851,6 +867,26 @@ p {
   font-size: 16px;
 }
 
+.edit-category-grid {
+  min-height: 0;
+  grid-auto-rows: 86px;
+}
+
+.danger-wide {
+  width: 100%;
+  border: 0;
+  border-radius: 14px;
+  padding: 13px;
+  background: rgba(255, 59, 48, 0.1);
+  color: var(--red);
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+.danger-wide:disabled {
+  opacity: 0.55;
+}
+
 /* ---------- charts ---------- */
 
 .stats-total {
@@ -863,13 +899,6 @@ p {
 .stats-total strong {
   font-size: 30px;
   font-weight: 800;
-}
-
-.stats-inline {
-  display: flex;
-  gap: 16px;
-  font-size: 14px;
-  font-weight: 600;
 }
 
 .bar-chart {
@@ -1064,6 +1093,28 @@ p {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.member-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.member-actions button {
+  border: 0;
+  background: transparent;
+  color: var(--coral);
+  font-size: 12px;
+  padding: 0;
+}
+
+.member-actions button.danger {
+  color: var(--red);
+}
+
+.member-actions button:disabled {
+  opacity: 0.5;
 }
 
 .join-row {

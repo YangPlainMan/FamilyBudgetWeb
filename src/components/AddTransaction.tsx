@@ -1,11 +1,7 @@
 import { useMemo, useState } from 'react'
 import {
-  canonicalId,
   categoriesForKind as builtInForKind,
-  colorFor,
-  displayName,
-  emojiFor,
-  type CategoryDefinition,
+  categoryOptions,
   type CategoryKind
 } from '../lib/categories'
 import type { CategoryRow } from '../lib/data'
@@ -30,25 +26,6 @@ interface AddTransactionProps {
   onClose: () => void
 }
 
-const customCategories = (
-  rows: CategoryRow[],
-  kind: CategoryKind
-): CategoryDefinition[] => {
-  const base = builtInForKind(kind)
-  const known = new Set(base.map((category) => category.id))
-
-  return rows
-    .filter((row) => row.kind === kind && !known.has(canonicalId(row.name)))
-    .map((row) => ({
-      id: canonicalId(row.name),
-      displayName: displayName(row.name),
-      kind,
-      emoji: row.icon || emojiFor(row.name),
-      colorHex: colorFor(row.name),
-      sortOrder: 1000
-    }))
-}
-
 export default function AddTransaction({
   categories,
   onSave,
@@ -66,7 +43,7 @@ export default function AddTransaction({
 
   const kind: CategoryKind = type === 'income' ? 'income' : 'expense'
   const options = useMemo(
-    () => [...builtInForKind(kind), ...customCategories(categories, kind)],
+    () => categoryOptions(categories, kind),
     [categories, kind]
   )
 

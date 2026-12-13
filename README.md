@@ -22,11 +22,15 @@
 - 预算设置（总预算跟随分类合计、年度 = 月度 × 12、分类预算、账单周期）
 - 分类统计（柱状图 / 饼图切换）；点击饼图扇区在中心显示分类、占比、金额
 - 记一笔：支出 / 收入切换布局稳定，输入不触发 iOS 缩放
+- 首页直接编辑流水：点按条目即可修改金额、分类、收支、日期、备注或删除；
+  所有者/管理员可编辑全部，普通成员只能编辑自己录入的流水
+- 统计页只保留分类图表，独立的「逐笔流水」页已移除
 - JSON 导入（兼容 iOS 备份）/ 导出
 - CSV 导入：外部账单 + 本 App 备份 CSV
 - 家庭互动：
   - 邀请链接 / 邀请码，家人加入同一账本；
   - 成员列表、角色、我的称呼；
+  - 家庭重命名、成员移除、角色调整（所有者受保护）；
   - 流水显示记账人；
   - Supabase Realtime 实时同步；
   - 所有者/管理员管理预算，普通成员记账
@@ -139,14 +143,18 @@ BASE_PATH=/FamilyBudgetWeb/ npm run build
 
 浏览器端已验证：登录、首页默认预算、记一笔、预算跟随分类合计、
 年度 = 月度 × 12、柱状图/饼图、JSON 导出/导入、iOS 备份迁移、
-外部 CSV 导入、本 App CSV 导入与重复导入去重。
+外部 CSV 导入、本 App CSV 导入与重复导入去重、首页直接编辑/删除流水、
+家庭重命名、成员角色调整与移除。
 
 ## 后续
 
-- 家庭重命名 / 成员移除 / 角色调整
-- CSV 导出
+- CSV 导出（与现有导入格式互通）
 - 离线编辑与 outbox
 - Web Push 预算提醒
 
-数据库迁移：`supabase/migrations/0004_family_interaction.sql`
-（已通过 Management API 部署）。
+数据库迁移（均已通过 Management API 部署）：
+
+- `supabase/migrations/0004_family_interaction.sql`
+- `supabase/migrations/0005_household_management.sql`
+- `supabase/migrations/0006_household_realtime.sql`
+- `supabase/migrations/0007_owner_protection.sql`

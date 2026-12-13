@@ -10,8 +10,11 @@ import Stats from './components/Stats'
 import DataPage from './components/DataPage'
 import AccountMenu from './components/AccountMenu'
 import FamilyPage from './components/FamilyPage'
+import EditTransaction from './components/EditTransaction'
 import {
   compareDates,
+  isoDate,
+  isoDateTime,
   monthTitle,
   sameDate,
   todayLocal,
@@ -26,8 +29,10 @@ import {
   ensureProfile,
   extractInviteToken,
   loadMembers,
+  loadMemberships,
   loadMonth,
   settingsFromHousehold,
+  updateTransaction,
   type CategoryRow,
   type FamilyMember,
   type Household,
@@ -85,6 +90,7 @@ export default function App() {
   const [showAdd, setShowAdd] = useState(false)
   const [showAccount, setShowAccount] = useState(false)
   const [showFamily, setShowFamily] = useState(false)
+  const [editing, setEditing] = useState<TransactionRecord | null>(null)
   const [pendingInvite, setPendingInvite] = useState<string | null>(
     inviteFromLocation
   )
@@ -256,6 +262,30 @@ export default function App() {
     if (household) void refreshMembers()
   }, [household?.id, refreshMembers])
 
+  const refreshHousehold = useCallback(async () => {
+    if (!session?.user) return
+    try {
+      const list = await loadMemberships(session.user.id)
+      setMemberships(list)
+      const active =
+        list.find((item) => item.household.id === household?.id) ?? list[0]
+      if (active) {
+        setHousehold(active.household)
+        setRole(active.role)
+        return
+      }
+
+      // The current household no longer lists this user (for example an admin
+      // removed them while the page was open). Bootstrap a personal household
+      // instead of leaving stale shared data on screen.
+      const result = await ensureHousehold(session.user.id)
+      applyHousehold(result)
+      setNotice('你已不在原家庭，已创建新的个人家庭')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }, [session?.user.id, household?.id])
+
   const refresh = useCallback(
     async (anchor: LocalDate) => {
       if (!household) return
@@ -326,7 +356,22 @@ export default function App() {
           table: 'household_members',
           filter: `household_id=eq.${household.id}`
         },
-        schedule
+        () => {
+          schedule()
+          void refreshHousehold()
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'households',
+          filter: `id=eq.${household.id}`
+        },
+        () => {
+          void refreshHousehold()
+        }
       )
       .subscribe()
 
@@ -334,7 +379,7 @@ export default function App() {
       window.clearTimeout(timer)
       void supabase.removeChannel(channel)
     }
-  }, [household?.id, refresh, refreshMembers])
+  }, [household?.id, refresh, refreshMembers, refreshHousehold])
 
   // Opening an invite link joins after login and switches to that household.
   useEffect(() => {
@@ -418,13 +463,40 @@ export default function App() {
     }
   }
 
-  const handleDelete = async (id: string) => {
-    await deleteTransaction(id)
+  const canEditTransaction = (transaction: TransactionRecord) =>
+    isAdmin || transaction.createdBy === session?.user.id
+
+  const saveEditing = async (input: {
+    type: TransactionType
+    amountCents: number
+    category: string
+    note: string
+    occurredOn: LocalDate
+  }) => {
+    const current = editing
+    if (!current || !household) throw new Error('流水不存在')
+
+    const occurredAt = sameDate(current.occurredOn, input.occurredOn)
+      ? current.occurredAt
+      : sameDate(input.occurredOn, todayLocal())
+        ? isoDateTime(new Date())
+        : isoDateTime(new Date(`${isoDate(input.occurredOn)}T12:00:00`))
+
+    await updateTransaction(household.id, current.id, {
+      ...input,
+      occurredAt
+    })
     await refresh(selected)
+    setEditing(null)
   }
 
-  const canDelete = (transaction: TransactionRecord) =>
-    isAdmin || transaction.createdBy === session?.user.id
+  const deleteEditing = async () => {
+    const current = editing
+    if (!current) return
+    await deleteTransaction(current.id)
+    await refresh(selected)
+    setEditing(null)
+  }
 
   const openBudget = () => {
     if (!isAdmin) {
@@ -468,6 +540,17 @@ export default function App() {
     localStorage.setItem(activeHouseholdKey, householdId)
     const result = await ensureHousehold(session.user.id)
     applyHousehold(result)
+  }
+
+  const handleHouseholdRenamed = (name: string) => {
+    setHousehold((current) => (current ? { ...current, name } : current))
+    setMemberships((list) =>
+      list.map((item) =>
+        item.household.id === household?.id
+          ? { ...item, household: { ...item.household, name } }
+          : item
+      )
+    )
   }
 
   const signOut = async () => {
@@ -544,6 +627,8 @@ export default function App() {
         avatarInitial={avatarInitial}
         memberNames={memberNames}
         canManageBudgets={isAdmin}
+        canEditTransaction={canEditTransaction}
+        onEditTransaction={setEditing}
         onPrev={goPrev}
         onNext={goNext}
         onAdd={() => setShowAdd(true)}
@@ -555,12 +640,11 @@ export default function App() {
       {screen === 'stats' && (
         <Stats
           transactions={data.transactions}
-          periodStart={viewPeriod.start}
-          periodEnd={viewPeriod.end}
-          title={isCurrent ? '本月明细' : `${monthTitle(viewPeriod.start)}明细`}
-          memberNames={memberNames}
-          canDelete={canDelete}
-          onDelete={handleDelete}
+          title={
+            isCurrent
+              ? '本月分类统计'
+              : `${monthTitle(viewPeriod.start)}分类统计`
+          }
           onClose={() => setScreen('home')}
         />
       )}
@@ -589,6 +673,16 @@ export default function App() {
           categories={categories}
           onSave={handleAdd}
           onClose={() => setShowAdd(false)}
+        />
+      )}
+
+      {editing && (
+        <EditTransaction
+          transaction={editing}
+          categories={categories}
+          onSave={saveEditing}
+          onDelete={deleteEditing}
+          onClose={() => setEditing(null)}
         />
       )}
 
@@ -634,6 +728,7 @@ export default function App() {
           onJoined={handleJoined}
           onRefreshMembers={refreshMembers}
           onNameSaved={setProfileName}
+          onHouseholdRenamed={handleHouseholdRenamed}
         />
       )}
 

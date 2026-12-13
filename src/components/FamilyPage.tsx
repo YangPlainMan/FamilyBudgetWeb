@@ -1,8 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   acceptHouseholdInvite,
   createHouseholdInvite,
   extractInviteToken,
+  removeHouseholdMember,
+  renameHousehold,
+  updateMemberRole,
   updateProfileName,
   type FamilyMember,
   type Household,
@@ -23,6 +26,7 @@ interface FamilyPageProps {
   onJoined: (householdId: string) => Promise<void>
   onRefreshMembers: () => Promise<void>
   onNameSaved: (name: string) => void
+  onHouseholdRenamed: (name: string) => void
 }
 
 const roleLabel = (role: HouseholdRole) => {
@@ -47,15 +51,75 @@ export default function FamilyPage({
   onSwitchHousehold,
   onJoined,
   onRefreshMembers,
-  onNameSaved
+  onNameSaved,
+  onHouseholdRenamed
 }: FamilyPageProps) {
-  const canInvite = role === 'owner' || role === 'admin'
+  const isOwner = role === 'owner'
+  const canManage = isOwner || role === 'admin'
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [inviteLink, setInviteLink] = useState<string | null>(null)
   const [joinToken, setJoinToken] = useState('')
   const [name, setName] = useState(displayName)
+  const [householdName, setHouseholdName] = useState(household.name)
+
+  useEffect(() => {
+    setHouseholdName(household.name)
+  }, [household.id, household.name])
+
+  const saveHouseholdName = async () => {
+    const trimmed = householdName.trim()
+    if (!trimmed) {
+      setError('家庭名称不能为空')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    setMessage(null)
+    try {
+      await renameHousehold(household.id, trimmed)
+      onHouseholdRenamed(trimmed)
+      setMessage('家庭名称已更新。')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const changeRole = async (member: FamilyMember) => {
+    const nextRole = member.role === 'admin' ? 'member' : 'admin'
+    const label = nextRole === 'admin' ? '管理员' : '成员'
+    setBusy(true)
+    setError(null)
+    setMessage(null)
+    try {
+      await updateMemberRole(household.id, member.userId, nextRole)
+      await onRefreshMembers()
+      setMessage(`已将 ${member.displayName} 设为${label}。`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const removeMember = async (member: FamilyMember) => {
+    if (!window.confirm(`确定移除 ${member.displayName} 吗？`)) return
+    setBusy(true)
+    setError(null)
+    setMessage(null)
+    try {
+      await removeHouseholdMember(household.id, member.userId)
+      await onRefreshMembers()
+      setMessage(`已移除 ${member.displayName}。`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const generateInvite = async () => {
     setBusy(true)
@@ -144,6 +208,22 @@ export default function FamilyPage({
           <p className="muted small">
             家人添加的流水会实时出现在你的首页；预算只有所有者/管理员可以修改。
           </p>
+          {canManage && (
+            <div className="join-row">
+              <input
+                value={householdName}
+                onChange={(event) => setHouseholdName(event.target.value)}
+                placeholder="家庭名称"
+              />
+              <button
+                className="small-action"
+                onClick={() => void saveHouseholdName()}
+                disabled={busy}
+              >
+                保存
+              </button>
+            </div>
+          )}
         </section>
 
         <section className="panel">
@@ -168,6 +248,27 @@ export default function FamilyPage({
                   {member.userId === currentUserId && (
                     <span className="muted small">我</span>
                   )}
+                  {canManage &&
+                    member.userId !== currentUserId &&
+                    member.role !== 'owner' && (
+                      <div className="member-actions">
+                        {isOwner && (
+                          <button
+                            onClick={() => void changeRole(member)}
+                            disabled={busy}
+                          >
+                            {member.role === 'admin' ? '设为成员' : '设为管理员'}
+                          </button>
+                        )}
+                        <button
+                          className="danger"
+                          onClick={() => void removeMember(member)}
+                          disabled={busy}
+                        >
+                          移除
+                        </button>
+                      </div>
+                    )}
                 </div>
                 {member.userId !== currentUserId && (
                   <span className="role-pill small-role">
@@ -197,7 +298,7 @@ export default function FamilyPage({
           </div>
         </section>
 
-        {canInvite && (
+        {canManage && (
           <section className="panel">
             <h2 className="section-title">邀请家人</h2>
             <p className="muted small">
