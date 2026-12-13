@@ -102,6 +102,11 @@ export default function Home({
   const categories = categoryBudgetList(monthData.monthly)
     .filter((budget) => budget.amountCents > 0)
     .sort((left, right) => {
+      // Largest category budgets first; the fixed-height scroll box shows the
+      // top rows without pushing the transaction list far down the page.
+      if (left.amountCents !== right.amountCents) {
+        return right.amountCents - left.amountCents
+      }
       const leftOrder = definitionFor(left.category ?? '')?.sortOrder ?? 999
       const rightOrder = definitionFor(right.category ?? '')?.sortOrder ?? 999
       return leftOrder - rightOrder
@@ -220,8 +225,18 @@ export default function Home({
 
       {categories.length > 0 && (
         <section className="panel">
-          <h2 className="section-title">分类预算</h2>
-          <div className="category-budget-list">
+          <div className="section-heading">
+            <h2 className="section-title">分类预算</h2>
+            <span className="section-hint">
+              {categories.length} 项
+              {categories.length > 5 ? ' · 上下滑动' : ' · 按金额排序'}
+            </span>
+          </div>
+          <div
+            className="category-budget-list"
+            tabIndex={0}
+            aria-label="分类预算列表，可上下滑动查看"
+          >
             {categories.map((budget) => {
               const projectionValue = project(budget, monthData.transactions)
               const ratio =

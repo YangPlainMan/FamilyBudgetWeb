@@ -49,6 +49,12 @@ import {
   type TransactionRecord,
   type TransactionType
 } from './lib/budget'
+import {
+  clearUserCache,
+  readUserCache,
+  writeBootstrapCache,
+  writeMonthCache
+} from './lib/cache'
 
 type Screen = 'home' | 'stats' | 'budget' | 'data'
 
@@ -96,6 +102,7 @@ export default function App() {
   )
   const processedInvite = useRef<string | null>(null)
   const selectedRef = useRef(selected)
+  const householdRef = useRef<Household | null>(null)
   const swRegistration = useRef<ServiceWorkerRegistration | null>(null)
 
   const {
@@ -113,6 +120,10 @@ export default function App() {
   useEffect(() => {
     selectedRef.current = selected
   }, [selected])
+
+  useEffect(() => {
+    householdRef.current = household
+  }, [household])
 
   useEffect(() => {
     // Remove access/refresh tokens from the address bar after the confirmation
@@ -205,6 +216,9 @@ export default function App() {
     setRole(result.role)
     setCategories(result.categories)
     setSelected(todayLocal())
+    if (session?.user) {
+      writeBootstrapCache(session.user.id, result)
+    }
   }
 
   useEffect(() => {
@@ -224,16 +238,30 @@ export default function App() {
     setLoading(true)
     setError(null)
 
+    // Render the last known household/month immediately, then revalidate in
+    // the background. This makes reopening the installed PWA feel instant.
+    const cached = readUserCache(session.user.id)
+    if (cached) {
+      applyHousehold(cached.bootstrap)
+      if (
+        cached.month &&
+        cached.month.householdId === cached.bootstrap.household.id &&
+        cached.month.anchor === isoDate(todayLocal())
+      ) {
+        setData(cached.month.data)
+      }
+    }
+
     ;(async () => {
       try {
         const email = session.user.email ?? '我'
         const fallback = email.includes('@') ? email.split('@')[0] : '我'
-        const name = await ensureProfile(session.user.id, fallback)
+        const [name, result] = await Promise.all([
+          ensureProfile(session.user.id, fallback),
+          ensureHousehold(session.user.id)
+        ])
         if (canceled) return
         setProfileName(name)
-
-        const result = await ensureHousehold(session.user.id)
-        if (canceled) return
         applyHousehold(result)
       } catch (err) {
         if (!canceled) {
@@ -288,25 +316,32 @@ export default function App() {
 
   const refresh = useCallback(
     async (anchor: LocalDate) => {
-      if (!household) return
+      const active = householdRef.current
+      if (!active) return
       setLoading(true)
       try {
-        const next = await loadMonth(household, anchor)
+        // The home screen only needs the monthly snapshot. Loading the annual
+        // snapshot here would add two round trips to every app start.
+        const next = await loadMonth(active, anchor, { includeAnnual: false })
+        if (householdRef.current?.id !== active.id) return
         setData(next)
         setCategories(next.categories)
         setError(null)
+        if (session?.user) {
+          writeMonthCache(session.user.id, active.id, anchor, next)
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err))
       } finally {
         setLoading(false)
       }
     },
-    [household]
+    [session?.user.id]
   )
 
   useEffect(() => {
     if (household) void refresh(selected)
-  }, [household, selected, refresh])
+  }, [household?.id, selected, refresh])
 
   // Live family updates: a member's writing refreshes everyone's view.
   useEffect(() => {
@@ -511,8 +546,13 @@ export default function App() {
     const result = await ensureHousehold(session.user.id)
     applyHousehold(result)
     setScreen('home')
-    const next = await loadMonth(result.household, todayLocal())
+    const next = await loadMonth(result.household, todayLocal(), {
+      includeAnnual: false
+    })
     setData(next)
+    if (session?.user) {
+      writeMonthCache(session.user.id, result.household.id, todayLocal(), next)
+    }
   }
 
   const handleImported = async () => {
@@ -554,6 +594,7 @@ export default function App() {
   }
 
   const signOut = async () => {
+    if (session?.user) clearUserCache(session.user.id)
     await supabase.auth.signOut()
     setScreen('home')
     setShowAccount(false)

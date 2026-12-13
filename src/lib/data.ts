@@ -466,14 +466,17 @@ export const extractInviteToken = (input: string): string => {
   }
 }
 
-export const loadPlans = async (householdId: string): Promise<BudgetPlan[]> => {
+export const loadPlans = async (
+  householdId: string,
+  preloadedCategories?: CategoryRow[] | Promise<CategoryRow[]>
+): Promise<BudgetPlan[]> => {
   const [{ data, error }, categories] = await Promise.all([
     supabase
       .from('budget_plans')
       .select('id, scope, category_id, amount_cents, effective_from, active')
       .eq('household_id', householdId)
       .order('effective_from'),
-    loadCategories(householdId)
+    preloadedCategories ?? loadCategories(householdId)
   ])
 
   if (error) throw new Error(errorMessage(error))
@@ -487,13 +490,6 @@ export const loadPlans = async (householdId: string): Promise<BudgetPlan[]> => {
     effectiveFrom: parseLocalDate(row.effective_from),
     active: row.active
   }))
-}
-
-const loadCategoryNames = async (
-  householdId: string
-): Promise<Map<string, string>> => {
-  const categories = await loadCategories(householdId)
-  return new Map(categories.map((row) => [row.id, row.name]))
 }
 
 const ensurePeriod = async (
@@ -646,11 +642,20 @@ const loadTransactions = async (
 
 export const loadMonth = async (
   household: Household,
-  anchor: LocalDate
+  anchor: LocalDate,
+  options: { includeAnnual?: boolean } = {}
 ): Promise<MonthData> => {
   const settings = settingsFromHousehold(household)
-  const plans = await loadPlans(household.id)
-  const categories = await loadCategories(household.id)
+  const period = monthlyPeriod(anchor, settings)
+  const categoriesPromise = loadCategories(household.id)
+
+  // Categories and plans share one request; transactions do not depend on the
+  // budget snapshot, so all three can start together.
+  const [categories, plans, transactions] = await Promise.all([
+    categoriesPromise,
+    loadPlans(household.id, categoriesPromise),
+    loadTransactions(household.id, period.start, period.end)
+  ])
   const categoryNames = new Map(categories.map((row) => [row.id, row.name]))
 
   const monthly = await loadSnapshot(
@@ -662,18 +667,17 @@ export const loadMonth = async (
     categoryNames,
     household.owner_id
   )
-  const annual = await loadSnapshot(
-    household.id,
-    'annual',
-    anchor,
-    settings,
-    plans,
-    categoryNames,
-    household.owner_id
-  )
-
-  const period = monthly?.period ?? monthlyPeriod(anchor, settings)
-  const transactions = await loadTransactions(household.id, period.start, period.end)
+  const annual = options.includeAnnual
+    ? await loadSnapshot(
+        household.id,
+        'annual',
+        anchor,
+        settings,
+        plans,
+        categoryNames,
+        household.owner_id
+      )
+    : null
 
   return { plans, categories, monthly, annual, transactions }
 }

@@ -1,0 +1,105 @@
+import type {
+  CategoryRow,
+  Household,
+  HouseholdMembership,
+  HouseholdRole,
+  MonthData
+} from './data'
+import { isoDate, type LocalDate } from './date'
+
+const VERSION = 1
+const KEY_PREFIX = 'familybudget.cache.v1'
+const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
+
+export interface CachedBootstrap {
+  memberships: HouseholdMembership[]
+  household: Household
+  role: HouseholdRole
+  categories: CategoryRow[]
+}
+
+export interface CachedMonth {
+  householdId: string
+  anchor: string
+  savedAt: number
+  data: MonthData
+}
+
+interface UserCache {
+  version: number
+  savedAt: number
+  bootstrap: CachedBootstrap
+  month: CachedMonth | null
+}
+
+const cacheKey = (userId: string) => `${KEY_PREFIX}.${userId}`
+
+const isFresh = (savedAt: number) =>
+  Number.isFinite(savedAt) && Date.now() - savedAt <= MAX_AGE_MS
+
+export const readUserCache = (userId: string): UserCache | null => {
+  if (typeof localStorage === 'undefined') return null
+  try {
+    const raw = localStorage.getItem(cacheKey(userId))
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as UserCache
+    if (parsed.version !== VERSION || !isFresh(parsed.savedAt)) return null
+    if (!parsed.bootstrap?.household?.id) return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+const writeCache = (userId: string, cache: UserCache) => {
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(cacheKey(userId), JSON.stringify(cache))
+  } catch {
+    // Cache is an optimization; ignore quota/private-mode failures.
+  }
+}
+
+export const writeBootstrapCache = (
+  userId: string,
+  bootstrap: CachedBootstrap
+) => {
+  const current = readUserCache(userId)
+  const sameHousehold =
+    current?.bootstrap.household.id === bootstrap.household.id
+  writeCache(userId, {
+    version: VERSION,
+    savedAt: Date.now(),
+    bootstrap,
+    month: sameHousehold ? current?.month ?? null : null
+  })
+}
+
+export const writeMonthCache = (
+  userId: string,
+  householdId: string,
+  anchor: LocalDate,
+  data: MonthData
+) => {
+  const current = readUserCache(userId)
+  if (!current || current.bootstrap.household.id !== householdId) return
+  writeCache(userId, {
+    ...current,
+    savedAt: Date.now(),
+    month: {
+      householdId,
+      anchor: isoDate(anchor),
+      savedAt: Date.now(),
+      data
+    }
+  })
+}
+
+export const clearUserCache = (userId: string) => {
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.removeItem(cacheKey(userId))
+  } catch {
+    // Ignore.
+  }
+}
