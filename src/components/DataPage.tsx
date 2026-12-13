@@ -1,6 +1,9 @@
 import { useRef, useState } from 'react'
 import { exportArchive, importArchive, type ArchiveJson, type Household } from '../lib/data'
-import { archiveFromCSVFiles } from '../lib/csv'
+import {
+  archiveFromCSVFiles,
+  transactionsToExternalCsv
+} from '../lib/csv'
 import { DownloadIcon, UploadIcon } from './Icons'
 
 interface DataPageProps {
@@ -47,6 +50,34 @@ export default function DataPage({
       anchor.remove()
       URL.revokeObjectURL(url)
       setMessage('JSON 备份已开始下载。')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const exportCsv = async () => {
+    setBusy(true)
+    setError(null)
+    setMessage(null)
+    try {
+      const archive = await exportArchive(household.id)
+      if (archive.transactions.length === 0) {
+        setMessage('当前没有流水可导出。')
+        return
+      }
+      const text = transactionsToExternalCsv(archive.transactions)
+      const blob = new Blob([text], { type: 'text/csv;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `familybudget-transactions-${timestamp()}.csv`
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      URL.revokeObjectURL(url)
+      setMessage(`已导出 ${archive.transactions.length} 条流水（CSV）。`)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -134,6 +165,23 @@ export default function DataPage({
           <p className="muted small">
             JSON 与 iOS App 的备份结构一致，包含流水、预算计划和预算周期快照。
             导入是合并模式，不会删除云端已有数据；建议导入前先导出一份。
+          </p>
+        </section>
+
+        <section className="panel">
+          <h2 className="section-title">导出 CSV</h2>
+          <button
+            className="wide-button"
+            onClick={() => void exportCsv()}
+            disabled={busy}
+          >
+            <DownloadIcon />
+            导出流水 CSV（通用格式）
+          </button>
+          <p className="muted small">
+            导出当前家庭全部流水，表头为
+            Date / Income Or Expenditure / Amount / Type / Remarks，
+            与外部账单导入格式一致；UTF-8 BOM 保证 Excel 打开中文不乱码。
           </p>
         </section>
 

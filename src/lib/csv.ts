@@ -18,6 +18,63 @@ const normalize = (value: string) =>
     .toLowerCase()
     .replace(/\s+/g, ' ')
 
+export interface CsvExportTransaction {
+  occurredAt: string
+  occurredOn: { year: number; month: number; day: number }
+  type: string
+  amountCents: number
+  category?: string | null
+  note?: string | null
+}
+
+const csvField = (value: string) =>
+  /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
+
+const pad2 = (value: number) => String(value).padStart(2, '0')
+
+const csvDate = (date: CsvExportTransaction['occurredOn']) =>
+  `${date.year}-${pad2(date.month)}-${pad2(date.day)}`
+
+/**
+ * Export transactions in the same header format accepted by the external CSV
+ * importer. A UTF-8 BOM keeps Chinese text readable when opened in Excel.
+ */
+export const transactionsToExternalCsv = (
+  transactions: CsvExportTransaction[]
+): string => {
+  const lines = [
+    ['Date', 'Income Or Expenditure', 'Amount', 'Type', 'Remarks']
+      .map(csvField)
+      .join(',')
+  ]
+
+  const sorted = [...transactions].sort((left, right) => {
+    const leftDate = csvDate(left.occurredOn)
+    const rightDate = csvDate(right.occurredOn)
+    if (leftDate !== rightDate) return leftDate < rightDate ? -1 : 1
+    if (left.occurredAt === right.occurredAt) return 0
+    return left.occurredAt < right.occurredAt ? -1 : 1
+  })
+
+  for (const transaction of sorted) {
+    const flow = transaction.type === 'income' ? 'Income' : 'Expenditure'
+    const amount = (transaction.amountCents / 100).toFixed(2)
+    lines.push(
+      [
+        csvDate(transaction.occurredOn),
+        flow,
+        amount,
+        transaction.category ?? 'Others',
+        transaction.note ?? ''
+      ]
+        .map(csvField)
+        .join(',')
+    )
+  }
+
+  return `\uFEFF${lines.join('\r\n')}\r\n`
+}
+
 /** Minimal RFC4180-ish CSV parser: quotes, doubled quotes, CRLF/LF, BOM. */
 export const parseCSV = (input: string): Row[] => {
   const text = input.replace(/^﻿/, '')

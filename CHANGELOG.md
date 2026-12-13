@@ -2,6 +2,48 @@
 
 > 每次更新都记录：**问题 / 原因 / 处理 / 验证 / 提交**，方便在 GitHub 上直接看懂改动逻辑。
 
+## 2026-12-13 · 流水 CSV 导出
+
+### 问题
+
+- 数据页只能导出完整 JSON 备份，JSON 不适合直接给 Excel / Numbers 使用；
+- 已经支持外部账单 CSV 导入，但没有对应的导出，数据只能进不能出；
+- 想把家庭流水交给其他记账 App 或做表格分析时没有入口。
+
+### 处理
+
+- `src/lib/csv.ts` 新增 `transactionsToExternalCsv`：
+  - 表头与外部账单导入完全一致：
+    `Date,Income Or Expenditure,Amount,Type,Remarks`；
+  - 日期输出 `YYYY-MM-DD`，金额输出元并保留两位小数；
+  - 支出 / 收入输出 `Expenditure` / `Income`；
+  - 分类名、备注中的逗号、双引号、换行按 RFC4180 转义；
+  - 输出前加 UTF-8 BOM，Excel 打开中文不乱码；
+  - 按日期、录入时间升序，输出可复现。
+- `src/components/DataPage.tsx` 新增「导出 CSV」面板：
+  - 「导出流水 CSV（通用格式）」按钮；
+  - 导出当前家庭全部流水，文件名
+    `familybudget-transactions-<时间戳>.csv`；
+  - 没有流水时提示「当前没有流水可导出」。
+
+### 验证
+
+纯函数 + 实际导入器回环测试：
+
+```text
+BOM = feff
+表头 = Date|Income Or Expenditure|Amount|Type|Remarks
+金额 123456 分 -> 1234.56
+收入 -> Income，支出 -> Expenditure
+备注中的逗号 / 双引号 / 换行正确转义
+导出 CSV 再用 archiveFromCSVFiles 导入 -> 3 条流水，金额、分类、备注一致
+CSV EXPORT OK
+```
+
+### 提交
+
+- 见 `main` 最新提交
+
 ## 2026-12-13 · 首页直接编辑流水与统计页精简
 
 ### 问题
@@ -47,7 +89,7 @@
 
 ### 提交
 
-- 见 `main` 最新提交
+- `aa58e84`
 
 ## 2026-12-13 · 家庭管理：重命名、成员移除与角色调整
 
@@ -111,7 +153,7 @@ A 移除 B -> B 从成员列表消失
 
 ### 提交
 
-- 见 `main` 最新提交
+- `aa58e84`
 
 ## 2026-12-13 · 记一笔移动端横向溢出修复
 
@@ -158,7 +200,7 @@ modalScrollWidth = 390
 
 ### 提交
 
-- 见 `main` 最新提交
+- `251e63f`
 
 ## 2026-12-13 · 第二版：家庭互动
 
