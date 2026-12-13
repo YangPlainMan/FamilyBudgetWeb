@@ -737,6 +737,17 @@ export default function App() {
         />
       )}
 
+      {categoryDetail && (
+        <CategoryDetail
+          budget={categoryDetail}
+          transactions={data.transactions}
+          memberNames={memberNames}
+          canEditTransaction={canEditTransaction}
+          onEditTransaction={setEditing}
+          onClose={() => setCategoryDetail(null)}
+        />
+      )}
+
       {editing && (
         <EditTransaction
           transaction={editing}
@@ -744,15 +755,6 @@ export default function App() {
           onSave={saveEditing}
           onDelete={deleteEditing}
           onClose={() => setEditing(null)}
-        />
-      )}
-
-      {categoryDetail && (
-        <CategoryDetail
-          budget={categoryDetail}
-          transactions={data.transactions}
-          memberNames={memberNames}
-          onClose={() => setCategoryDetail(null)}
         />
       )}
 

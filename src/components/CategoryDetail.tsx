@@ -25,6 +25,8 @@ interface CategoryDetailProps {
   budget: Budget
   transactions: TransactionRecord[]
   memberNames: Record<string, string>
+  canEditTransaction: (transaction: TransactionRecord) => boolean
+  onEditTransaction: (transaction: TransactionRecord) => void
   onClose: () => void
 }
 
@@ -32,6 +34,8 @@ export default function CategoryDetail({
   budget,
   transactions,
   memberNames,
+  canEditTransaction,
+  onEditTransaction,
   onClose
 }: CategoryDetailProps) {
   const category = budget.category ?? ''
@@ -126,11 +130,9 @@ export default function CategoryDetail({
                       const recorder = transaction.createdBy
                         ? memberNames[transaction.createdBy]
                         : ''
-                      return (
-                        <div
-                          className="transaction-row"
-                          key={transaction.id}
-                        >
+                      const editable = canEditTransaction(transaction)
+                      const content = (
+                        <>
                           <span className="emoji-bubble">
                             {emojiFor(transaction.category)}
                           </span>
@@ -152,6 +154,27 @@ export default function CategoryDetail({
                             {refund ? '+' : '-'}¥
                             {money(transaction.amountCents)}
                           </span>
+                          {editable && (
+                            <span className="row-chevron">›</span>
+                          )}
+                        </>
+                      )
+
+                      return editable ? (
+                        <button
+                          type="button"
+                          className="transaction-row editable"
+                          key={transaction.id}
+                          onClick={() => onEditTransaction(transaction)}
+                        >
+                          {content}
+                        </button>
+                      ) : (
+                        <div
+                          className="transaction-row"
+                          key={transaction.id}
+                        >
+                          {content}
                         </div>
                       )
                     })}
