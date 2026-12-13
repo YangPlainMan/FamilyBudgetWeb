@@ -9,6 +9,7 @@ import {
   type Budget,
   type TransactionRecord
 } from '../lib/budget'
+import type { CategoryRollover } from '../lib/data'
 import {
   money,
   monthTitle,
@@ -25,6 +26,7 @@ interface CategoryDetailProps {
   budget: Budget
   transactions: TransactionRecord[]
   memberNames: Record<string, string>
+  rollover?: CategoryRollover | null
   canEditTransaction: (transaction: TransactionRecord) => boolean
   onEditTransaction: (transaction: TransactionRecord) => void
   onClose: () => void
@@ -34,6 +36,7 @@ export default function CategoryDetail({
   budget,
   transactions,
   memberNames,
+  rollover,
   canEditTransaction,
   onEditTransaction,
   onClose
@@ -50,12 +53,24 @@ export default function CategoryDetail({
     [transactions, categoryKey]
   )
   const groups = useMemo(() => groupTransactionsByDay(items), [items])
-  const projection = project(budget, transactions)
+  const monthlyAvailable = Math.max(
+    0,
+    rollover?.monthlyAvailableCents ?? budget.amountCents
+  )
+  const projection = project(
+    { ...budget, amountCents: monthlyAvailable },
+    transactions
+  )
   const ratio =
-    budget.amountCents > 0
-      ? Math.min(1, projection.spentCents / budget.amountCents)
+    monthlyAvailable > 0
+      ? Math.min(1, projection.spentCents / monthlyAvailable)
       : 0
   const over = projection.overspentCents > 0
+  const carryover = rollover?.carryoverCents ?? 0
+  const annualBudget = rollover?.annualBudgetCents ?? budget.amountCents * 12
+  const annualRemaining =
+    rollover?.annualRemainingCents ??
+    annualBudget - projection.spentCents
 
   return (
     <div className="modal-page">
@@ -89,12 +104,20 @@ export default function CategoryDetail({
             />
           </div>
           <div className="budget-meta">
-            <span>预算 ¥{money(budget.amountCents)}</span>
+            <span>本月可用 ¥{money(monthlyAvailable)}</span>
             <span>
               {over
-                ? `超支 ¥${money(projection.overspentCents)}`
-                : `剩余 ¥${money(projection.remainingCents)}`}
+                ? `本月超 ¥${money(projection.overspentCents)}`
+                : `本月剩 ¥${money(projection.remainingCents)}`}
             </span>
+          </div>
+          <div className="detail-rollover-note">
+            基准 ¥{money(budget.amountCents)} · 结转{' '}
+            {carryover >= 0 ? '+' : '-'}¥{money(Math.abs(carryover))} ·{' '}
+            {annualRemaining >= 0
+              ? `年度剩 ¥${money(annualRemaining)}`
+              : `年度超 ¥${money(-annualRemaining)}`}{' '}
+            / ¥{money(annualBudget)}
           </div>
         </section>
 

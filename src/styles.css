@@ -562,6 +562,19 @@ p {
   font-size: 14px;
 }
 
+.category-budget-rollover {
+  color: var(--faint);
+  font-size: 10px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.category-budget-rollover.negative {
+  color: var(--red);
+}
+
 /* ---------- category detail ---------- */
 
 .detail-summary-panel {
@@ -598,6 +611,12 @@ p {
 
 .detail-spent.negative {
   color: var(--red);
+}
+
+.detail-rollover-note {
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.4;
 }
 
 .detail-records .section-title {
@@ -930,6 +949,11 @@ button.transaction-row.editable:active {
   display: grid;
   gap: 8px;
   margin-top: 12px;
+}
+
+.budget-rollover-note {
+  margin: 6px 0 10px;
+  line-height: 1.45;
 }
 
 .budget-category-row {

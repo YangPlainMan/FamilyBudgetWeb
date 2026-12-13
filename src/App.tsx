@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { supabase } from './lib/supabase'
+import { canonicalId } from './lib/categories'
 import Login from './components/Login'
 import Home from './components/Home'
 import AddTransaction from './components/AddTransaction'
@@ -742,6 +743,11 @@ export default function App() {
           budget={categoryDetail}
           transactions={data.transactions}
           memberNames={memberNames}
+          rollover={
+            data.rollovers?.[
+              canonicalId(categoryDetail.category ?? '')
+            ] ?? null
+          }
           canEditTransaction={canEditTransaction}
           onEditTransaction={setEditing}
           onClose={() => setCategoryDetail(null)}

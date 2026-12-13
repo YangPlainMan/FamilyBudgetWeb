@@ -62,12 +62,28 @@ export interface CategoryRow {
   icon: string | null
 }
 
+export interface CategoryRollover {
+  /** Unused/overspent amount carried into the selected month. */
+  carryoverCents: number
+  /** Monthly baseline plus carryover. */
+  monthlyAvailableCents: number
+  /** Monthly baseline × 12. */
+  annualBudgetCents: number
+  /** Category spending from the annual start through the selected month. */
+  annualSpentCents: number
+  annualRemainingCents: number
+  /** Completed monthly periods before the selected month. */
+  monthsElapsed: number
+}
+
 export interface MonthData {
   plans: BudgetPlan[]
   categories: CategoryRow[]
   monthly: BudgetPeriodSnapshot | null
   annual: BudgetPeriodSnapshot | null
   transactions: TransactionRecord[]
+  /** Keyed by canonical category id. */
+  rollovers: Record<string, CategoryRollover>
 }
 
 const DB_SCOPE: Record<BudgetScope, string> = {
@@ -647,15 +663,21 @@ export const loadMonth = async (
 ): Promise<MonthData> => {
   const settings = settingsFromHousehold(household)
   const period = monthlyPeriod(anchor, settings)
+  const yearPeriod = annualPeriod(anchor, settings)
   const categoriesPromise = loadCategories(household.id)
 
-  // Categories and plans share one request; transactions do not depend on the
-  // budget snapshot, so all three can start together.
-  const [categories, plans, transactions] = await Promise.all([
+  // Categories and plans share one request. Loading the annual transaction
+  // window lets us calculate category rollover without a second query.
+  const [categories, plans, yearTransactions] = await Promise.all([
     categoriesPromise,
     loadPlans(household.id, categoriesPromise),
-    loadTransactions(household.id, period.start, period.end)
+    loadTransactions(household.id, yearPeriod.start, yearPeriod.end)
   ])
+  const transactions = yearTransactions.filter(
+    (transaction) =>
+      compareDates(transaction.occurredOn, period.start) >= 0 &&
+      compareDates(transaction.occurredOn, period.end) < 0
+  )
   const categoryNames = new Map(categories.map((row) => [row.id, row.name]))
 
   const monthly = await loadSnapshot(
@@ -679,7 +701,96 @@ export const loadMonth = async (
       )
     : null
 
-  return { plans, categories, monthly, annual, transactions }
+  const rollovers: Record<string, CategoryRollover> = {}
+  if (monthly) {
+    const planStarts = new Map<string, LocalDate>()
+    for (const plan of plans) {
+      if (
+        plan.scope !== 'monthlyCategory' ||
+        !plan.category ||
+        plan.amountCents <= 0
+      ) {
+        continue
+      }
+      const key = canonicalId(plan.category)
+      const existing = planStarts.get(key)
+      if (
+        !existing ||
+        compareDates(plan.effectiveFrom, existing) < 0
+      ) {
+        planStarts.set(key, plan.effectiveFrom)
+      }
+    }
+
+    for (const budget of monthly.budgets) {
+      if (budget.scope !== 'monthlyCategory' || !budget.category) continue
+      const key = canonicalId(budget.category)
+      const planStart = planStarts.get(key)
+      const startDate =
+        planStart && compareDates(planStart, yearPeriod.start) > 0
+          ? planStart
+          : yearPeriod.start
+      const startPeriod = monthlyPeriod(startDate, settings)
+
+      if (compareDates(startPeriod.start, period.end) >= 0) {
+        continue
+      }
+
+      const monthsElapsed = Math.max(
+        0,
+        (period.start.year - startPeriod.start.year) * 12 +
+          (period.start.month - startPeriod.start.month)
+      )
+      const startOffset = Math.max(
+        0,
+        (startPeriod.start.year - yearPeriod.start.year) * 12 +
+          (startPeriod.start.month - yearPeriod.start.month)
+      )
+      const monthsInYear = Math.max(0, 12 - startOffset)
+
+      let spentBefore = 0
+      let annualSpent = 0
+
+      for (const transaction of yearTransactions) {
+        if (
+          transaction.type !== 'expense' &&
+          transaction.type !== 'refund'
+        ) {
+          continue
+        }
+        if (canonicalId(transaction.category) !== key) continue
+        if (
+          compareDates(transaction.occurredOn, startPeriod.start) < 0
+        ) {
+          continue
+        }
+        const signed =
+          transaction.type === 'refund'
+            ? -transaction.amountCents
+            : transaction.amountCents
+        if (compareDates(transaction.occurredOn, period.start) < 0) {
+          spentBefore += signed
+        }
+        if (compareDates(transaction.occurredOn, period.end) < 0) {
+          annualSpent += signed
+        }
+      }
+
+      const annualBudgetCents = budget.amountCents * monthsInYear
+      const carryoverCents =
+        monthsElapsed * budget.amountCents - spentBefore
+      rollovers[key] = {
+        carryoverCents,
+        monthlyAvailableCents: budget.amountCents + carryoverCents,
+        annualBudgetCents,
+        annualSpentCents: annualSpent,
+        annualRemainingCents: annualBudgetCents - annualSpent,
+        monthsElapsed
+      }
+    }
+  }
+
+  return { plans, categories, monthly, annual, transactions, rollovers }
 }
 
 export const addTransaction = async (

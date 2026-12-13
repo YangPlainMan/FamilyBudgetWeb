@@ -17,7 +17,12 @@ import {
   shortDateLabel,
   type LocalDate
 } from '../lib/date'
-import { definitionFor, displayName, emojiFor } from '../lib/categories'
+import {
+  canonicalId,
+  definitionFor,
+  displayName,
+  emojiFor
+} from '../lib/categories'
 import {
   groupTransactionsByDay,
   transactionTimeLabel
@@ -216,11 +221,22 @@ export default function Home({
             aria-label="分类预算列表，可上下滑动查看"
           >
             {categories.map((budget) => {
-              const projectionValue = project(budget, monthData.transactions)
+              const rollover =
+                monthData.rollovers?.[canonicalId(budget.category ?? '')]
+              const availableCents = Math.max(
+                0,
+                rollover?.monthlyAvailableCents ?? budget.amountCents
+              )
+              const projectionValue = project(
+                { ...budget, amountCents: availableCents },
+                monthData.transactions
+              )
               const ratio =
-                budget.amountCents > 0
-                  ? Math.min(1, projectionValue.spentCents / budget.amountCents)
+                availableCents > 0
+                  ? Math.min(1, projectionValue.spentCents / availableCents)
                   : 0
+              const carryover = rollover?.carryoverCents ?? 0
+              const annualRemaining = rollover?.annualRemainingCents ?? 0
               return (
                 <button
                   type="button"
@@ -239,7 +255,7 @@ export default function Home({
                       <span>{displayName(budget.category ?? '')}</span>
                       <span className="muted">
                         ¥{money(projectionValue.spentCents)} / ¥
-                        {money(budget.amountCents)}
+                        {money(availableCents)}
                       </span>
                     </div>
                     <div className="progress-track small">
@@ -248,6 +264,21 @@ export default function Home({
                         style={{ width: `${ratio * 100}%` }}
                       />
                     </div>
+                    {rollover && (
+                      <div
+                        className={`category-budget-rollover ${
+                          carryover < 0 || annualRemaining < 0
+                            ? 'negative'
+                            : ''
+                        }`}
+                      >
+                        结转 {carryover >= 0 ? '+' : '-'}¥
+                        {money(Math.abs(carryover))} ·{' '}
+                        {annualRemaining >= 0
+                          ? `年度剩 ¥${money(annualRemaining)}`
+                          : `年度超 ¥${money(-annualRemaining)}`}
+                      </div>
+                    )}
                   </div>
                   <span className="row-chevron">›</span>
                 </button>

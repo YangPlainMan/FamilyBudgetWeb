@@ -321,6 +321,9 @@ export default function BudgetSettings({
                 合计 ¥{money(sumCents())}
               </span>
             </div>
+            <p className="muted small budget-rollover-note">
+              每个分类按「月度预算 × 12」作为年度封顶。本月没花完的额度会自动结转到下个月；全年合计不会超过年度预算。
+            </p>
             <div className="budget-category-list">
               {options.map((option) => (
                 <div className="budget-category-row" key={option.id}>
