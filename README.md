@@ -95,7 +95,9 @@ Site URL: https://yangplainman.github.io/FamilyBudgetWeb/
 Redirect URLs: 上述地址 + http://localhost:5173 + http://127.0.0.1:5173
 ```
 
-注册确认邮件会回到网页版。
+注册确认邮件会回到网页版；点击确认链接后会自动登录并进入首页。
+如果点击旧邮件里的链接看到 404，但账号已经确认成功，直接回网页登录即可。
+构建会同时生成 `dist/404.html`，任何未知路径都会回落到应用页面。
 
 ## iPhone 安装
 

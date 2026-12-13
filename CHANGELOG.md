@@ -2,6 +2,44 @@
 
 > 每次更新都记录：**问题 / 原因 / 处理 / 验证 / 提交**，方便在 GitHub 上直接看懂改动逻辑。
 
+## 2026-12-13 · 邮箱确认回跳 404 与自动登录
+
+### 问题
+
+- 点击注册确认邮件里的链接，页面显示 404；
+- 但账号实际上已经确认成功，可以正常登录。
+
+### 原因
+
+- 网页端 Supabase 客户端设置了 `detectSessionInUrl: false`，
+  不会处理确认链接回跳后 URL 里的 access token；
+- GitHub Pages 对不存在的路径返回 404，确认链接如果落到任意子路径
+  就会看到 GitHub 的 404 页面；
+- 历史确认链接可能使用了旧的 Site URL（localhost），点开自然找不到页面。
+
+### 处理
+
+- `detectSessionInUrl: true` + `flowType: 'implicit'`：
+  回跳后自动从 URL 建立登录会话；
+- 注册时显式传 `emailRedirectTo = BASE_URL`；
+- 登录成功后清理地址栏里的 access token / refresh token；
+- 构建生成 `dist/404.html`（内容同 index.html）：
+  GitHub Pages 上任何未知路径都会回落到应用，而不是显示 404；
+- Supabase Site URL 和 Redirect URLs 覆盖：
+  - `https://yangplainman.github.io/FamilyBudgetWeb/`
+  - `https://yangplainman.github.io/FamilyBudgetWeb/**`
+  - 本地 `localhost:5173` / `127.0.0.1:5173` 及通配路径。
+
+### 验证
+
+- 使用真实 access/refresh token 模拟确认回跳；
+- 未知路径应返回应用 HTML，而不是 GitHub 404；
+- 账号已确认的旧链接无法追溯修复，直接登录即可。
+
+### 提交
+
+- 见 `main` 最新提交
+
 ## 2026-12-13 · PWA 更新机制与更新记录
 
 ### 问题

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 
 export default function Login() {
@@ -8,6 +8,20 @@ export default function Login() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const rawHash = window.location.hash.startsWith('#')
+      ? window.location.hash.slice(1)
+      : ''
+    const hashParams = new URLSearchParams(rawHash)
+    const hashError =
+      hashParams.get('error_description') || hashParams.get('error')
+    if (hashError) {
+      setError(decodeURIComponent(hashError.replace(/\+/g, ' ')))
+    }
+  }, [])
+
+  const redirectTo = new URL(import.meta.env.BASE_URL, window.location.origin).toString()
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -25,11 +39,16 @@ export default function Login() {
       } else {
         const { data, error: signUpError } = await supabase.auth.signUp({
           email: email.trim(),
-          password
+          password,
+          options: {
+            emailRedirectTo: redirectTo
+          }
         })
         if (signUpError) throw signUpError
         if (!data.session) {
-          setMessage('注册成功，请到邮箱点击确认链接后再登录。')
+          setMessage(
+            '注册成功，请到邮箱点击确认链接；点击后会自动回到本页面并登录。'
+          )
           setMode('signin')
         }
       }

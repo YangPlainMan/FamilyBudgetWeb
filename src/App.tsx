@@ -64,6 +64,18 @@ export default function App() {
   const buildId = import.meta.env.VITE_BUILD_ID || 'dev'
 
   useEffect(() => {
+    // Remove access/refresh tokens from the address bar after the confirmation
+    // redirect has been consumed. Error hashes are kept for the login screen.
+    if (session && window.location.hash.includes('access_token')) {
+      window.history.replaceState(
+        null,
+        '',
+        window.location.pathname + window.location.search
+      )
+    }
+  }, [session])
+
+  useEffect(() => {
     const check = () => {
       if (document.visibilityState === 'visible') {
         void swRegistration.current?.update()
@@ -115,6 +127,13 @@ export default function App() {
     const { data: subscription } = supabase.auth.onAuthStateChange(
       (_event, nextSession) => {
         setSession(nextSession)
+        if (nextSession && window.location.hash.includes('access_token')) {
+          window.history.replaceState(
+            null,
+            '',
+            window.location.pathname + window.location.search
+          )
+        }
       }
     )
 
