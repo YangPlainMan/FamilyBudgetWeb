@@ -2,6 +2,53 @@
 
 > 每次更新都记录：**问题 / 原因 / 处理 / 验证 / 提交**，方便在 GitHub 上直接看懂改动逻辑。
 
+## 2026-12-13 · 记一笔移动端横向溢出修复
+
+### 问题
+
+- iPhone 上打开「记一笔」：
+  - 页面被撑得比屏幕宽；
+  - 左侧「取消」和右侧部分分类被裁掉；
+  - 日期字段宽到超出屏幕，看起来像整页被放大。
+
+### 原因
+
+- `.modal-body` 使用隐式 Grid 轨道（`auto`），
+  iOS 原生日期控件的固有宽度把轨道撑大；
+- 分类网格使用 `1fr`，最小内容宽度可以撑破容器；
+- 页面没有横向溢出保护。
+
+### 处理
+
+- `.modal-body { grid-template-columns: minmax(0, 1fr) }`，
+  强制单列轨道不超过容器；
+- `.modal-page` / `.modal-body` 增加 `overflow-x: hidden`、
+  `width: 100%`、子元素 `min-width: 0`；
+- 分类网格改为 `repeat(4, minmax(0, 1fr))`，
+  分类卡片和名称 `max-width: 100%`，长分类名省略显示；
+- 日期输入：
+  - `-webkit-appearance: none`；
+  - `max-width: 45vw`；
+  - `font-size: 16px`；
+- `.form-row` 增加 `overflow: hidden`、`min-width: 0`。
+
+### 验证
+
+390px 视口、包含 24 个分类（含 Books / Communi / Repayment 等长名称）：
+
+```text
+documentScrollWidth = 390
+modalScrollWidth = 390
+日期输入右边缘 = 356
+取消按钮可见
+长分类名不撑破页面
+控制台错误 0
+```
+
+### 提交
+
+- 见 `main` 最新提交
+
 ## 2026-12-13 · 第二版：家庭互动
 
 ### 功能
