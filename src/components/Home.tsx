@@ -1,0 +1,297 @@
+import {
+  categoryBudgets as categoryBudgetList,
+  monthlyTotal,
+  project,
+  type BudgetCycleSettings,
+  type TransactionRecord
+} from '../lib/budget'
+import type { MonthData, Household } from '../lib/data'
+import {
+  compareDates,
+  daysBetween,
+  isoDate,
+  money,
+  monthTitle,
+  todayLocal,
+  weekdayLabel,
+  shortDateLabel,
+  type LocalDate
+} from '../lib/date'
+import { definitionFor, displayName, emojiFor } from '../lib/categories'
+import { ChartIcon, ChevronLeft, ChevronRight, PlusIcon } from './Icons'
+
+interface HomeProps {
+  household: Household
+  monthData: MonthData
+  selected: LocalDate
+  settings: BudgetCycleSettings
+  isCurrent: boolean
+  canGoNext: boolean
+  avatarInitial: string
+  onPrev: () => void
+  onNext: () => void
+  onAdd: () => void
+  onOpenBudget: () => void
+  onOpenStats: () => void
+  onOpenAccount: () => void
+}
+
+const sumByType = (transactions: TransactionRecord[], type: 'expense' | 'income') =>
+  transactions
+    .filter((transaction) => transaction.type === type)
+    .reduce((total, transaction) => total + transaction.amountCents, 0)
+
+const groupByDay = (transactions: TransactionRecord[]) => {
+  const groups = new Map<string, TransactionRecord[]>()
+  for (const transaction of transactions) {
+    const key = isoDate(transaction.occurredOn)
+    const list = groups.get(key) ?? []
+    list.push(transaction)
+    groups.set(key, list)
+  }
+  return [...groups.entries()]
+    .sort(([left], [right]) => (left < right ? 1 : -1))
+    .map(([key, items]) => ({
+      key,
+      date: items[0].occurredOn,
+      items: items.sort((left, right) =>
+        left.occurredAt < right.occurredAt ? 1 : -1
+      )
+    }))
+}
+
+const timeLabel = (iso: string) => {
+  const date = new Date(iso)
+  return date.toLocaleTimeString('zh-CN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  })
+}
+
+export default function Home({
+  household,
+  monthData,
+  selected,
+  settings,
+  isCurrent,
+  canGoNext,
+  avatarInitial,
+  onPrev,
+  onNext,
+  onAdd,
+  onOpenBudget,
+  onOpenStats,
+  onOpenAccount
+}: HomeProps) {
+  const period = monthData.monthly?.period
+  const totalBudget = monthlyTotal(monthData.monthly)
+  const projection = totalBudget
+    ? project(totalBudget, monthData.transactions)
+    : null
+  const expenseCents = sumByType(monthData.transactions, 'expense')
+  const incomeCents = sumByType(monthData.transactions, 'income')
+  const categories = categoryBudgetList(monthData.monthly)
+    .filter((budget) => budget.amountCents > 0)
+    .sort((left, right) => {
+      const leftOrder = definitionFor(left.category ?? '')?.sortOrder ?? 999
+      const rightOrder = definitionFor(right.category ?? '')?.sortOrder ?? 999
+      return leftOrder - rightOrder
+    })
+  const daysLeft =
+    period && isCurrent
+      ? Math.max(0, daysBetween(todayLocal(), period.end))
+      : 0
+  const dailyAvailable =
+    projection && daysLeft > 0
+      ? Math.max(0, Math.floor(projection.remainingCents / daysLeft))
+      : 0
+  const groups = groupByDay(monthData.transactions)
+  const title = isCurrent ? '本月' : `${selected.month}月`
+
+  return (
+    <div className="home">
+      <header className="topbar">
+        <button className="avatar" onClick={onOpenAccount} aria-label="账户">
+          {avatarInitial}
+        </button>
+        <button className="icon-button" onClick={onOpenStats} aria-label="明细">
+          <ChartIcon />
+        </button>
+      </header>
+
+      <div className="month-header">
+        <button
+          className="round-button"
+          onClick={onPrev}
+          aria-label="上个月"
+        >
+          <ChevronLeft />
+        </button>
+        <div className="month-title">
+          <span className="month-subtitle">{monthTitle(selected)}</span>
+          <span className="month-big">
+            {title}
+            <span className="month-underline" />
+          </span>
+        </div>
+        <button
+          className="round-button"
+          onClick={onNext}
+          disabled={!canGoNext}
+          aria-label="下个月"
+        >
+          <ChevronRight />
+        </button>
+      </div>
+
+      <button className="budget-card" onClick={onOpenBudget}>
+        {projection ? (
+          <>
+            <div className="budget-top">
+              <span className="card-label">剩余</span>
+              <span
+                className={`budget-remaining ${
+                  projection.status === 'overspent' ? 'negative' : ''
+                }`}
+              >
+                ¥{money(projection.remainingCents)}
+              </span>
+            </div>
+            <div className="progress-track">
+              <div
+                className={`progress-fill status-${projection.status}`}
+                style={{ width: `${projection.availableRatio * 100}%` }}
+              />
+            </div>
+            <div className="budget-meta">
+              <span>预算 ¥{money(projection.budget.amountCents)}</span>
+              <span>已花 ¥{money(projection.spentCents)}</span>
+            </div>
+            {isCurrent && (
+              <div className="budget-meta">
+                <span>日均可用 ¥{money(dailyAvailable)}</span>
+                <span>还剩 {daysLeft} 天</span>
+              </div>
+            )}
+            {projection.overspentCents > 0 && (
+              <div className="budget-over">
+                已超支 ¥{money(projection.overspentCents)}
+              </div>
+            )}
+            <div className="budget-edit-hint">修改预算 ›</div>
+          </>
+        ) : (
+          <div className="budget-empty">
+            <span>
+              {isCurrent ? '还没有设置月度预算' : '该月没有预算记录'}
+            </span>
+            <span className="budget-edit-hint">点按设置预算 ›</span>
+          </div>
+        )}
+      </button>
+
+      <div className="summary-grid">
+        <div className="summary-card">
+          <span className="summary-amount expense">
+            ¥{money(expenseCents)}
+          </span>
+          <span className="summary-label">支出</span>
+        </div>
+        <div className="summary-card">
+          <span className="summary-amount income">¥{money(incomeCents)}</span>
+          <span className="summary-label">收入</span>
+        </div>
+      </div>
+
+      {categories.length > 0 && (
+        <section className="panel">
+          <h2 className="section-title">分类预算</h2>
+          <div className="category-budget-list">
+            {categories.map((budget) => {
+              const projectionValue = project(budget, monthData.transactions)
+              const ratio =
+                budget.amountCents > 0
+                  ? Math.min(1, projectionValue.spentCents / budget.amountCents)
+                  : 0
+              return (
+                <div className="category-budget-row" key={budget.id}>
+                  <span className="emoji-bubble">
+                    {emojiFor(budget.category ?? '')}
+                  </span>
+                  <div className="category-budget-body">
+                    <div className="category-budget-line">
+                      <span>{displayName(budget.category ?? '')}</span>
+                      <span className="muted">
+                        ¥{money(projectionValue.spentCents)} / ¥
+                        {money(budget.amountCents)}
+                      </span>
+                    </div>
+                    <div className="progress-track small">
+                      <div
+                        className={`progress-fill status-${projectionValue.status}`}
+                        style={{ width: `${ratio * 100}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      )}
+
+      <section className="records">
+        <h2 className="section-title">本月记录</h2>
+        {groups.length === 0 ? (
+          <p className="muted">还没有支出记录</p>
+        ) : (
+          groups.map((group) => {
+            const dayExpense = sumByType(group.items, 'expense')
+            const dayIncome = sumByType(group.items, 'income')
+            return (
+              <div className="day-group" key={group.key}>
+                <div className="day-header">
+                  <span>
+                    {shortDateLabel(group.date)} {weekdayLabel(group.date)}
+                  </span>
+                  <span className="day-totals">
+                    <span className="expense">↑ {money(dayExpense)}</span>
+                    <span className="income">↓ {money(dayIncome)}</span>
+                  </span>
+                </div>
+                <div className="day-card">
+                  {group.items.map((transaction) => (
+                    <div className="transaction-row" key={transaction.id}>
+                      <span className="emoji-bubble">
+                        {emojiFor(transaction.category)}
+                      </span>
+                      <div className="transaction-main">
+                        <span>{displayName(transaction.category)}</span>
+                        <span className="muted small">
+                          {timeLabel(transaction.occurredAt)}
+                        </span>
+                      </div>
+                      <span
+                        className={`transaction-amount ${
+                          transaction.type === 'income' ? 'income' : ''
+                        }`}
+                      >
+                        {transaction.type === 'income' ? '+' : '-'}¥
+                        {money(transaction.amountCents)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )
+          })
+        )}
+      </section>
+
+      <button className="fab" onClick={onAdd} aria-label="记一笔">
+        <PlusIcon />
+      </button>
+    </div>
+  )
+}

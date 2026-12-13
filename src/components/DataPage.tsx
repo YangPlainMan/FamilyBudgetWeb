@@ -1,0 +1,128 @@
+import { useRef, useState } from 'react'
+import { exportArchive, importArchive, type ArchiveJson, type Household } from '../lib/data'
+import { DownloadIcon, UploadIcon } from './Icons'
+
+interface DataPageProps {
+  household: Household
+  userId: string
+  onClose: () => void
+  onImported: () => Promise<void>
+}
+
+const timestamp = () => {
+  const now = new Date()
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(
+    now.getHours()
+  )}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+}
+
+export default function DataPage({
+  household,
+  userId,
+  onClose,
+  onImported
+}: DataPageProps) {
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const exportJson = async () => {
+    setBusy(true)
+    setError(null)
+    setMessage(null)
+    try {
+      const archive = await exportArchive(household.id)
+      const text = JSON.stringify(archive, null, 2)
+      const blob = new Blob([text], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `familybudget-backup-${timestamp()}.json`
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      URL.revokeObjectURL(url)
+      setMessage('JSON 备份已开始下载。')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const importJson = async (file: File) => {
+    setBusy(true)
+    setError(null)
+    setMessage(null)
+    try {
+      const text = await file.text()
+      const archive = JSON.parse(text) as ArchiveJson
+      const result = await importArchive(household.id, userId, archive)
+      await onImported()
+      setMessage(
+        `导入完成：${result.transactions} 条流水，${result.plans} 条预算计划，${result.periods} 个预算周期。`
+      )
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+      if (inputRef.current) inputRef.current.value = ''
+    }
+  }
+
+  return (
+    <div className="modal-page">
+      <div className="modal-header">
+        <span className="modal-title">导入 / 导出数据</span>
+        <button className="text-button accent" onClick={onClose}>
+          关闭
+        </button>
+      </div>
+
+      <div className="modal-body">
+        <section className="panel">
+          <h2 className="section-title">完整备份</h2>
+          <button className="wide-button" onClick={exportJson} disabled={busy}>
+            <DownloadIcon />
+            导出 JSON 备份（推荐）
+          </button>
+          <button
+            className="wide-button"
+            onClick={() => inputRef.current?.click()}
+            disabled={busy}
+          >
+            <UploadIcon />
+            导入 iOS JSON 备份
+          </button>
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              if (file) void importJson(file)
+            }}
+          />
+          <p className="muted small">
+            JSON 与 iOS App 的备份结构一致，包含流水、预算计划和预算周期快照。
+            导入是合并模式，不会删除云端已有数据；建议导入前先导出一份。
+          </p>
+        </section>
+
+        {message && <div className="alert success">{message}</div>}
+        {error && <div className="alert error">{error}</div>}
+
+        <section className="panel">
+          <h2 className="section-title">云端</h2>
+          <p className="muted small">
+            数据保存在 Supabase。当前家庭：{household.name}
+          </p>
+          <p className="muted small">用户 ID：{userId}</p>
+        </section>
+      </div>
+    </div>
+  )
+}
