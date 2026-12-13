@@ -17,6 +17,7 @@
     `Date,Income Or Expenditure,Amount,Type,Remarks`；
   - 日期输出 `YYYY-MM-DD`，金额输出元并保留两位小数；
   - 支出 / 收入输出 `Expenditure` / `Income`；
+  - 退款等负数金额保留负号；
   - 分类名、备注中的逗号、双引号、换行按 RFC4180 转义；
   - 输出前加 UTF-8 BOM，Excel 打开中文不乱码；
   - 按日期、录入时间升序，输出可复现。
