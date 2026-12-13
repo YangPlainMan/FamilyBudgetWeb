@@ -20,7 +20,10 @@ export interface CachedBootstrap {
 
 export interface CachedMonth {
   householdId: string
+  /** Last selected date; kept for cache compatibility. */
   anchor: string
+  /** Start of the cached budget period, used for month-level cache hits. */
+  periodStart?: string
   savedAt: number
   data: MonthData
 }
@@ -89,6 +92,7 @@ export const writeMonthCache = (
     month: {
       householdId,
       anchor: isoDate(anchor),
+      periodStart: isoDate(data.monthly?.period.start ?? anchor),
       savedAt: Date.now(),
       data
     }

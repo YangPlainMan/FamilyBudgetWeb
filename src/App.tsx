@@ -11,11 +11,13 @@ import DataPage from './components/DataPage'
 import AccountMenu from './components/AccountMenu'
 import FamilyPage from './components/FamilyPage'
 import EditTransaction from './components/EditTransaction'
+import CategoryDetail from './components/CategoryDetail'
 import {
   compareDates,
   isoDate,
   isoDateTime,
   monthTitle,
+  parseLocalDate,
   sameDate,
   todayLocal,
   type LocalDate
@@ -45,6 +47,7 @@ import {
   monthlyPeriod,
   nextMonthlyPeriod,
   previousMonthlyPeriod,
+  type Budget,
   type BudgetCycleSettings,
   type TransactionRecord,
   type TransactionType
@@ -97,6 +100,7 @@ export default function App() {
   const [showAccount, setShowAccount] = useState(false)
   const [showFamily, setShowFamily] = useState(false)
   const [editing, setEditing] = useState<TransactionRecord | null>(null)
+  const [categoryDetail, setCategoryDetail] = useState<Budget | null>(null)
   const [pendingInvite, setPendingInvite] = useState<string | null>(
     inviteFromLocation
   )
@@ -243,10 +247,23 @@ export default function App() {
     const cached = readUserCache(session.user.id)
     if (cached) {
       applyHousehold(cached.bootstrap)
+      const cachedSettings = settingsFromHousehold(cached.bootstrap.household)
+      const currentPeriodStart = isoDate(
+        monthlyPeriod(todayLocal(), cachedSettings).start
+      )
+      const cachedPeriodStart = cached.month
+        ? cached.month.periodStart ??
+          isoDate(
+            monthlyPeriod(
+              parseLocalDate(cached.month.anchor),
+              cachedSettings
+            ).start
+          )
+        : null
       if (
         cached.month &&
         cached.month.householdId === cached.bootstrap.household.id &&
-        cached.month.anchor === isoDate(todayLocal())
+        cachedPeriodStart === currentPeriodStart
       ) {
         setData(cached.month.data)
       }
@@ -600,6 +617,8 @@ export default function App() {
     setShowAccount(false)
     setShowFamily(false)
     setShowAdd(false)
+    setCategoryDetail(null)
+    setEditing(null)
     setData(null)
   }
 
@@ -670,6 +689,7 @@ export default function App() {
         canManageBudgets={isAdmin}
         canEditTransaction={canEditTransaction}
         onEditTransaction={setEditing}
+        onOpenCategory={setCategoryDetail}
         onPrev={goPrev}
         onNext={goNext}
         onAdd={() => setShowAdd(true)}
@@ -724,6 +744,15 @@ export default function App() {
           onSave={saveEditing}
           onDelete={deleteEditing}
           onClose={() => setEditing(null)}
+        />
+      )}
+
+      {categoryDetail && (
+        <CategoryDetail
+          budget={categoryDetail}
+          transactions={data.transactions}
+          memberNames={memberNames}
+          onClose={() => setCategoryDetail(null)}
         />
       )}
 

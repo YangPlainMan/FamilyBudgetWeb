@@ -94,7 +94,7 @@ export default function EditTransaction({
   }
 
   return (
-    <div className="modal-page">
+    <div className="modal-page edit-page">
       <div className="modal-header">
         <button className="text-button" onClick={onClose}>
           取消
@@ -109,81 +109,85 @@ export default function EditTransaction({
         </button>
       </div>
 
-      <div className="modal-body">
-        <div className="segmented">
-          <button
-            className={type === 'expense' ? 'active' : ''}
-            onClick={() => setType('expense')}
-          >
-            支出
-          </button>
-          <button
-            className={type === 'income' ? 'active' : ''}
-            onClick={() => setType('income')}
-          >
-            收入
-          </button>
-        </div>
-
-        <div className="category-grid edit-category-grid">
-          {options.map((option) => (
+      <div className="modal-body edit-body">
+        <div className="edit-scroll">
+          <div className="segmented">
             <button
-              key={option.id}
-              className={`category-tile ${
-                category === option.id ? 'selected' : ''
-              }`}
-              onClick={() => setCategory(option.id)}
+              className={type === 'expense' ? 'active' : ''}
+              onClick={() => setType('expense')}
             >
-              <span
-                className="emoji-bubble large"
-                style={{ background: option.colorHex }}
-              >
-                {option.emoji}
-              </span>
-              <span className="category-tile-name">
-                {option.displayName}
-              </span>
+              支出
             </button>
-          ))}
+            <button
+              className={type === 'income' ? 'active' : ''}
+              onClick={() => setType('income')}
+            >
+              收入
+            </button>
+          </div>
+
+          <div className="category-grid edit-category-grid">
+            {options.map((option) => (
+              <button
+                key={option.id}
+                className={`category-tile ${
+                  category === option.id ? 'selected' : ''
+                }`}
+                onClick={() => setCategory(option.id)}
+              >
+                <span
+                  className="emoji-bubble large"
+                  style={{ background: option.colorHex }}
+                >
+                  {option.emoji}
+                </span>
+                <span className="category-tile-name">
+                  {option.displayName}
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="amount-field">
-          <span className="currency">¥</span>
-          <input
-            inputMode="decimal"
-            value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-            placeholder="金额"
-          />
+        <div className="edit-sheet">
+          <div className="amount-field edit-amount">
+            <span className="currency">¥</span>
+            <input
+              inputMode="decimal"
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+              placeholder="金额"
+            />
+          </div>
+
+          <div className="form-row edit-form-row">
+            <label>日期</label>
+            <input
+              type="date"
+              value={dateValue}
+              onChange={(event) => setDateValue(event.target.value)}
+            />
+          </div>
+
+          <div className="form-row edit-form-row">
+            <label>备注</label>
+            <input
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              placeholder="可选"
+            />
+          </div>
+
+          <button
+            className="danger-wide edit-delete"
+            onClick={() => void remove()}
+            disabled={busy}
+          >
+            删除这笔流水
+          </button>
+
+          {error && <div className="alert error">{error}</div>}
         </div>
-
-        <div className="form-row">
-          <label>日期</label>
-          <input
-            type="date"
-            value={dateValue}
-            onChange={(event) => setDateValue(event.target.value)}
-          />
-        </div>
-
-        <div className="form-row">
-          <label>备注</label>
-          <input
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            placeholder="可选"
-          />
-        </div>
-
-        <button
-          className="danger-wide"
-          onClick={() => void remove()}
-          disabled={busy}
-        >
-          删除这笔流水
-        </button>
-
-        {error && <div className="alert error">{error}</div>}
       </div>
     </div>
   )

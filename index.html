@@ -10,9 +10,100 @@
     <link rel="apple-touch-icon" href="icons/icon-180.png" />
     <link rel="icon" href="icons/icon-192.png" />
     <title>FamilyBudget</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background: #fff7ef;
+      }
+
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text",
+          "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+        color: #1c1c1e;
+      }
+
+      #boot-splash {
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 10px;
+        padding: 24px;
+        text-align: center;
+        background:
+          radial-gradient(
+            circle at 80% 0%,
+            rgba(255, 214, 210, 0.55),
+            transparent 38%
+          ),
+          linear-gradient(180deg, #fff7ef 0%, #ffe8e2 100%);
+      }
+
+      .boot-mark {
+        width: 64px;
+        height: 64px;
+        margin-bottom: 4px;
+        border-radius: 20px;
+        display: grid;
+        place-items: center;
+        color: white;
+        font-size: 32px;
+        font-weight: 800;
+        background: linear-gradient(145deg, #ed878b, #e4676b);
+        box-shadow: 0 14px 30px rgba(196, 86, 92, 0.28);
+      }
+
+      #boot-splash strong {
+        font-size: 22px;
+        letter-spacing: -0.02em;
+      }
+
+      #boot-splash span {
+        color: #8a8a8e;
+        font-size: 14px;
+      }
+
+      .boot-hint {
+        color: #b5b5ba !important;
+        font-size: 12px !important;
+      }
+
+      .boot-spinner {
+        width: 18px;
+        height: 18px;
+        margin-top: 4px;
+        border: 2px solid rgba(228, 103, 107, 0.2);
+        border-top-color: #e4676b;
+        border-radius: 50%;
+        animation: boot-spin 0.8s linear infinite;
+      }
+
+      @keyframes boot-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .boot-spinner {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="boot-splash" role="status" aria-live="polite">
+        <div class="boot-mark">¥</div>
+        <strong>FamilyBudget</strong>
+        <span>正在打开…</span>
+        <span class="boot-hint">首次打开或更新后可能需要几秒</span>
+        <span class="boot-spinner" aria-hidden="true"></span>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

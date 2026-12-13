@@ -2,6 +2,7 @@ import {
   categoryBudgets as categoryBudgetList,
   monthlyTotal,
   project,
+  type Budget,
   type BudgetCycleSettings,
   type TransactionRecord
 } from '../lib/budget'
@@ -9,7 +10,6 @@ import type { MonthData, Household } from '../lib/data'
 import {
   compareDates,
   daysBetween,
-  isoDate,
   money,
   monthTitle,
   todayLocal,
@@ -18,6 +18,10 @@ import {
   type LocalDate
 } from '../lib/date'
 import { definitionFor, displayName, emojiFor } from '../lib/categories'
+import {
+  groupTransactionsByDay,
+  transactionTimeLabel
+} from '../lib/transactions'
 import { ChartIcon, ChevronLeft, ChevronRight, PlusIcon } from './Icons'
 
 interface HomeProps {
@@ -32,6 +36,7 @@ interface HomeProps {
   canManageBudgets: boolean
   canEditTransaction: (transaction: TransactionRecord) => boolean
   onEditTransaction: (transaction: TransactionRecord) => void
+  onOpenCategory: (budget: Budget) => void
   onPrev: () => void
   onNext: () => void
   onAdd: () => void
@@ -45,34 +50,6 @@ const sumByType = (transactions: TransactionRecord[], type: 'expense' | 'income'
     .filter((transaction) => transaction.type === type)
     .reduce((total, transaction) => total + transaction.amountCents, 0)
 
-const groupByDay = (transactions: TransactionRecord[]) => {
-  const groups = new Map<string, TransactionRecord[]>()
-  for (const transaction of transactions) {
-    const key = isoDate(transaction.occurredOn)
-    const list = groups.get(key) ?? []
-    list.push(transaction)
-    groups.set(key, list)
-  }
-  return [...groups.entries()]
-    .sort(([left], [right]) => (left < right ? 1 : -1))
-    .map(([key, items]) => ({
-      key,
-      date: items[0].occurredOn,
-      items: items.sort((left, right) =>
-        left.occurredAt < right.occurredAt ? 1 : -1
-      )
-    }))
-}
-
-const timeLabel = (iso: string) => {
-  const date = new Date(iso)
-  return date.toLocaleTimeString('zh-CN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false
-  })
-}
-
 export default function Home({
   household,
   monthData,
@@ -85,6 +62,7 @@ export default function Home({
   canManageBudgets,
   canEditTransaction,
   onEditTransaction,
+  onOpenCategory,
   onPrev,
   onNext,
   onAdd,
@@ -100,7 +78,7 @@ export default function Home({
   const expenseCents = sumByType(monthData.transactions, 'expense')
   const incomeCents = sumByType(monthData.transactions, 'income')
   const categories = categoryBudgetList(monthData.monthly)
-    .filter((budget) => budget.amountCents > 0)
+    .filter((budget) => Boolean(budget.category) && budget.amountCents > 0)
     .sort((left, right) => {
       // Largest category budgets first; the fixed-height scroll box shows the
       // top rows without pushing the transaction list far down the page.
@@ -119,7 +97,7 @@ export default function Home({
     projection && daysLeft > 0
       ? Math.max(0, Math.floor(projection.remainingCents / daysLeft))
       : 0
-  const groups = groupByDay(monthData.transactions)
+  const groups = groupTransactionsByDay(monthData.transactions)
   const title = isCurrent ? '本月' : `${selected.month}月`
 
   return (
@@ -244,7 +222,15 @@ export default function Home({
                   ? Math.min(1, projectionValue.spentCents / budget.amountCents)
                   : 0
               return (
-                <div className="category-budget-row" key={budget.id}>
+                <button
+                  type="button"
+                  className="category-budget-row"
+                  key={budget.id}
+                  onClick={() => onOpenCategory(budget)}
+                  aria-label={`查看${displayName(
+                    budget.category ?? ''
+                  )}明细`}
+                >
                   <span className="emoji-bubble">
                     {emojiFor(budget.category ?? '')}
                   </span>
@@ -263,7 +249,8 @@ export default function Home({
                       />
                     </div>
                   </div>
-                </div>
+                  <span className="row-chevron">›</span>
+                </button>
               )
             })}
           </div>
@@ -300,7 +287,7 @@ export default function Home({
                         <div className="transaction-main">
                           <span>{displayName(transaction.category)}</span>
                           <span className="muted small">
-                            {timeLabel(transaction.occurredAt)}
+                            {transactionTimeLabel(transaction.occurredAt)}
                             {transaction.createdBy &&
                             memberNames[transaction.createdBy]
                               ? ` · ${memberNames[transaction.createdBy]}`

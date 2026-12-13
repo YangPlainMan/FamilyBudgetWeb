@@ -1,0 +1,167 @@
+import { useMemo } from 'react'
+import {
+  canonicalId,
+  displayName,
+  emojiFor
+} from '../lib/categories'
+import {
+  project,
+  type Budget,
+  type TransactionRecord
+} from '../lib/budget'
+import {
+  money,
+  monthTitle,
+  shortDateLabel,
+  weekdayLabel
+} from '../lib/date'
+import {
+  groupTransactionsByDay,
+  transactionTimeLabel
+} from '../lib/transactions'
+import { CloseIcon } from './Icons'
+
+interface CategoryDetailProps {
+  budget: Budget
+  transactions: TransactionRecord[]
+  memberNames: Record<string, string>
+  onClose: () => void
+}
+
+export default function CategoryDetail({
+  budget,
+  transactions,
+  memberNames,
+  onClose
+}: CategoryDetailProps) {
+  const category = budget.category ?? ''
+  const categoryKey = canonicalId(category)
+  const items = useMemo(
+    () =>
+      transactions.filter(
+        (transaction) =>
+          (transaction.type === 'expense' || transaction.type === 'refund') &&
+          canonicalId(transaction.category) === categoryKey
+      ),
+    [transactions, categoryKey]
+  )
+  const groups = useMemo(() => groupTransactionsByDay(items), [items])
+  const projection = project(budget, transactions)
+  const ratio =
+    budget.amountCents > 0
+      ? Math.min(1, projection.spentCents / budget.amountCents)
+      : 0
+  const over = projection.overspentCents > 0
+
+  return (
+    <div className="modal-page">
+      <div className="modal-header">
+        <span className="modal-title">分类明细</span>
+        <button className="icon-button" onClick={onClose} aria-label="关闭">
+          <CloseIcon />
+        </button>
+      </div>
+
+      <div className="modal-body">
+        <section className="panel detail-summary-panel">
+          <div className="detail-summary-head">
+            <span className="emoji-bubble large">{emojiFor(category)}</span>
+            <div className="detail-summary-title">
+              <h2>{displayName(category)}</h2>
+              <p className="muted small">
+                {monthTitle(budget.period.start)} · {items.length} 笔
+              </p>
+            </div>
+            <strong
+              className={`detail-spent ${over ? 'negative' : ''}`}
+            >
+              ¥{money(projection.spentCents)}
+            </strong>
+          </div>
+          <div className="progress-track">
+            <div
+              className={`progress-fill status-${projection.status}`}
+              style={{ width: `${ratio * 100}%` }}
+            />
+          </div>
+          <div className="budget-meta">
+            <span>预算 ¥{money(budget.amountCents)}</span>
+            <span>
+              {over
+                ? `超支 ¥${money(projection.overspentCents)}`
+                : `剩余 ¥${money(projection.remainingCents)}`}
+            </span>
+          </div>
+        </section>
+
+        {groups.length === 0 ? (
+          <p className="muted empty-state">
+            这个分类本月还没有花销记录
+          </p>
+        ) : (
+          <section className="records detail-records">
+            <h2 className="section-title">消费明细</h2>
+            {groups.map((group) => {
+              const dayNet = group.items.reduce(
+                (sum, transaction) =>
+                  sum +
+                  (transaction.type === 'refund'
+                    ? -transaction.amountCents
+                    : transaction.amountCents),
+                0
+              )
+              return (
+                <div className="day-group" key={group.key}>
+                  <div className="day-header">
+                    <span>
+                      {shortDateLabel(group.date)} {weekdayLabel(group.date)}
+                    </span>
+                    <span className="day-totals">
+                      <span className="expense">合计 ¥{money(dayNet)}</span>
+                    </span>
+                  </div>
+                  <div className="day-card">
+                    {group.items.map((transaction) => {
+                      const refund = transaction.type === 'refund'
+                      const recorder = transaction.createdBy
+                        ? memberNames[transaction.createdBy]
+                        : ''
+                      return (
+                        <div
+                          className="transaction-row"
+                          key={transaction.id}
+                        >
+                          <span className="emoji-bubble">
+                            {emojiFor(transaction.category)}
+                          </span>
+                          <div className="transaction-main">
+                            <span>
+                              {transaction.note ||
+                                displayName(transaction.category)}
+                            </span>
+                            <span className="muted small">
+                              {transactionTimeLabel(transaction.occurredAt)}
+                              {recorder ? ` · ${recorder}` : ''}
+                            </span>
+                          </div>
+                          <span
+                            className={`transaction-amount ${
+                              refund ? 'income' : ''
+                            }`}
+                          >
+                            {refund ? '+' : '-'}¥
+                            {money(transaction.amountCents)}
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+            })}
+          </section>
+        )}
+      </div>
+    </div>
+  )
+}
