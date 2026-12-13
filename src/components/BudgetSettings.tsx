@@ -105,6 +105,7 @@ export default function BudgetSettings({
             .reduce((total, value) => total + value, 0)
           if (sum > 0) {
             setMonthlyTotal(money(sum))
+            setAnnualTotal(money(sum * 12))
           }
         }
       } catch (err) {
@@ -134,6 +135,7 @@ export default function BudgetSettings({
       .reduce((total, item) => total + item, 0)
     if (sum > 0) {
       setMonthlyTotal(money(sum))
+      setAnnualTotal(money(sum * 12))
     }
   }
 
@@ -142,7 +144,10 @@ export default function BudgetSettings({
     localStorage.setItem(followKey, enabled ? '1' : '0')
     if (enabled) {
       const sum = sumCents()
-      if (sum > 0) setMonthlyTotal(money(sum))
+      if (sum > 0) {
+        setMonthlyTotal(money(sum))
+        setAnnualTotal(money(sum * 12))
+      }
     }
   }
 
@@ -170,6 +175,7 @@ export default function BudgetSettings({
 
     const sum = categoryList.reduce((total, item) => total + item.cents, 0)
     const monthly = follow && sum > 0 ? sum : parsedMonthly
+    const annual = follow && sum > 0 ? sum * 12 : parsedAnnual
     if (!follow && sum > monthly) {
       setError('分类预算总和不能超过月度总预算')
       return
@@ -188,7 +194,7 @@ export default function BudgetSettings({
         },
         todayLocal(),
         monthly,
-        parsedAnnual,
+        annual,
         categoryList
       )
       onSaved()
@@ -227,7 +233,7 @@ export default function BudgetSettings({
               <div>
                 <strong>总预算跟随分类合计</strong>
                 <p className="muted small">
-                  开启后，修改分类金额会自动更新月度总预算。
+                  开启后，月度总预算 = 分类合计，年度总预算 = 月度总预算 × 12。
                 </p>
               </div>
               <button
@@ -254,6 +260,7 @@ export default function BudgetSettings({
                 inputMode="decimal"
                 value={annualTotal}
                 onChange={(event) => setAnnualTotal(event.target.value)}
+                disabled={follow}
               />
             </div>
           </section>

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { exportArchive, importArchive, type ArchiveJson, type Household } from '../lib/data'
+import { archiveFromCSVFiles } from '../lib/csv'
 import { DownloadIcon, UploadIcon } from './Icons'
 
 interface DataPageProps {
@@ -24,6 +25,7 @@ export default function DataPage({
   onImported
 }: DataPageProps) {
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const csvInputRef = useRef<HTMLInputElement | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -49,6 +51,29 @@ export default function DataPage({
       setError(err instanceof Error ? err.message : String(err))
     } finally {
       setBusy(false)
+    }
+  }
+
+  const importCSV = async (files: File[]) => {
+    if (files.length === 0) return
+    setBusy(true)
+    setError(null)
+    setMessage(null)
+    try {
+      const documents = await Promise.all(
+        files.map(async (file) => ({ name: file.name, text: await file.text() }))
+      )
+      const archive = await archiveFromCSVFiles(documents)
+      const result = await importArchive(household.id, userId, archive)
+      await onImported()
+      setMessage(
+        `CSV 导入完成：${result.transactions} 条流水，${result.plans} 条预算计划，${result.periods} 个预算周期。`
+      )
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+      if (csvInputRef.current) csvInputRef.current.value = ''
     }
   }
 
@@ -109,6 +134,34 @@ export default function DataPage({
           <p className="muted small">
             JSON 与 iOS App 的备份结构一致，包含流水、预算计划和预算周期快照。
             导入是合并模式，不会删除云端已有数据；建议导入前先导出一份。
+          </p>
+        </section>
+
+        <section className="panel">
+          <h2 className="section-title">导入 CSV</h2>
+          <button
+            className="wide-button"
+            onClick={() => csvInputRef.current?.click()}
+            disabled={busy}
+          >
+            <UploadIcon />
+            导入 CSV（外部账单 / 本 App 备份）
+          </button>
+          <input
+            ref={csvInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            multiple
+            hidden
+            onChange={(event) => {
+              const files = Array.from(event.target.files ?? [])
+              if (files.length > 0) void importCSV(files)
+            }}
+          />
+          <p className="muted small">
+            外部账单表头：Date / Income Or Expenditure / Amount / Type / Remarks；
+            本 App 备份支持流水、预算计划、预算周期、账户四类 CSV，可一次多选。
+            导入是合并模式，外部账单会按文件内容生成稳定 ID 去重。
           </p>
         </section>
 
