@@ -960,6 +960,140 @@ p {
   font-variant-numeric: tabular-nums;
 }
 
+/* ---------- family ---------- */
+
+.family-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 6px 0 6px;
+}
+
+.family-name {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.role-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 3px 9px;
+  background: rgba(228, 103, 107, 0.12);
+  color: var(--coral);
+  font-size: 12px;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+
+.role-pill.small-role {
+  padding: 2px 7px;
+  font-size: 11px;
+}
+
+.member-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.member-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.member-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #f2a6a8, var(--coral));
+  color: white;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+
+.member-main {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.member-main strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.join-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.join-row input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: white;
+  font-size: 16px;
+  outline: none;
+}
+
+.small-action {
+  border: 0;
+  border-radius: 10px;
+  padding: 10px 14px;
+  background: var(--coral);
+  color: white;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+
+.small-action:disabled {
+  opacity: 0.55;
+}
+
+.invite-link {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.05);
+  font-size: 12px;
+  line-height: 1.4;
+  word-break: break-all;
+}
+
+.inline-menu {
+  box-shadow: none;
+  background: transparent;
+  margin-top: 8px;
+}
+
+.inline-menu .menu-row {
+  background: white;
+  border-radius: 12px;
+  margin-bottom: 8px;
+  border: 0;
+  border-bottom: 0;
+}
+
+.menu-row.current {
+  background: rgba(228, 103, 107, 0.08);
+}
+
+.small-button {
+  width: 32px;
+  height: 32px;
+}
+
 /* ---------- account ---------- */
 
 .profile-card {

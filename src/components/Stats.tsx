@@ -24,6 +24,8 @@ interface StatsProps {
   periodStart: LocalDate
   periodEnd: LocalDate
   title: string
+  memberNames: Record<string, string>
+  canDelete: (transaction: TransactionRecord) => boolean
   onDelete: (id: string) => Promise<void>
   onClose: () => void
 }
@@ -38,6 +40,8 @@ export default function Stats({
   periodStart,
   periodEnd,
   title,
+  memberNames,
+  canDelete,
   onDelete,
   onClose
 }: StatsProps) {
@@ -169,6 +173,10 @@ export default function Stats({
                               hour12: false
                             }
                           )}
+                          {transaction.createdBy &&
+                          memberNames[transaction.createdBy]
+                            ? ` · ${memberNames[transaction.createdBy]}`
+                            : ''}
                         </span>
                       </div>
                       <span
@@ -179,14 +187,16 @@ export default function Stats({
                         {transaction.type === 'income' ? '+' : '-'}¥
                         {money(transaction.amountCents)}
                       </span>
-                      <button
-                        className="delete-button"
-                        onClick={() => remove(transaction.id)}
-                        disabled={busyId === transaction.id}
-                        aria-label="删除"
-                      >
-                        <TrashIcon />
-                      </button>
+                      {canDelete(transaction) && (
+                        <button
+                          className="delete-button"
+                          onClick={() => remove(transaction.id)}
+                          disabled={busyId === transaction.id}
+                          aria-label="删除"
+                        >
+                          <TrashIcon />
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>

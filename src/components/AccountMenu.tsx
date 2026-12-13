@@ -12,7 +12,11 @@ interface AccountMenuProps {
   displayName: string
   avatarInitial: string
   buildId: string
+  householdName: string
+  role: string
+  canManage: boolean
   onClose: () => void
+  onOpenFamily: () => void
   onOpenBudget: () => void
   onOpenData: () => void
   onCheckUpdate: () => void
@@ -26,7 +30,11 @@ export default function AccountMenu({
   displayName,
   avatarInitial,
   buildId,
+  householdName,
+  role,
+  canManage,
   onClose,
+  onOpenFamily,
   onOpenBudget,
   onOpenData,
   onCheckUpdate,
@@ -48,15 +56,24 @@ export default function AccountMenu({
           <div>
             <strong>{displayName}</strong>
             <p className="muted small">{email}</p>
+            <p className="muted small">
+              {householdName} · {role}
+            </p>
             <p className="mono small">{userId}</p>
           </div>
         </section>
 
         <div className="menu-list">
-          <button className="menu-row" onClick={onOpenBudget}>
-            <SettingsIcon />
-            <span>预算设置</span>
+          <button className="menu-row" onClick={onOpenFamily}>
+            <UserIcon />
+            <span>家庭 / 成员</span>
           </button>
+          {canManage && (
+            <button className="menu-row" onClick={onOpenBudget}>
+              <SettingsIcon />
+              <span>预算设置</span>
+            </button>
+          )}
           <button className="menu-row" onClick={onOpenData}>
             <DownloadIcon />
             <span>导入 / 导出数据</span>

@@ -24,6 +24,12 @@
 - 记一笔：支出 / 收入切换布局稳定，输入不触发 iOS 缩放
 - JSON 导入（兼容 iOS 备份）/ 导出
 - CSV 导入：外部账单 + 本 App 备份 CSV
+- 家庭互动：
+  - 邀请链接 / 邀请码，家人加入同一账本；
+  - 成员列表、角色、我的称呼；
+  - 流水显示记账人；
+  - Supabase Realtime 实时同步；
+  - 所有者/管理员管理预算，普通成员记账
 - 可安装为 PWA
 
 ## 本地开发
@@ -137,8 +143,10 @@ BASE_PATH=/FamilyBudgetWeb/ npm run build
 
 ## 后续
 
-- 家庭邀请 / 成员管理
-- Supabase Realtime 多设备同步
+- 家庭重命名 / 成员移除 / 角色调整
 - CSV 导出
 - 离线编辑与 outbox
 - Web Push 预算提醒
+
+数据库迁移：`supabase/migrations/0004_family_interaction.sql`
+（已通过 Management API 部署）。

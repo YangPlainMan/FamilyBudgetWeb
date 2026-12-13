@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { supabase } from './lib/supabase'
@@ -9,6 +9,7 @@ import BudgetSettings from './components/BudgetSettings'
 import Stats from './components/Stats'
 import DataPage from './components/DataPage'
 import AccountMenu from './components/AccountMenu'
+import FamilyPage from './components/FamilyPage'
 import {
   compareDates,
   monthTitle,
@@ -17,13 +18,21 @@ import {
   type LocalDate
 } from './lib/date'
 import {
+  acceptHouseholdInvite,
+  activeHouseholdKey,
   addTransaction,
   deleteTransaction,
   ensureHousehold,
+  ensureProfile,
+  extractInviteToken,
+  loadMembers,
   loadMonth,
   settingsFromHousehold,
   type CategoryRow,
+  type FamilyMember,
   type Household,
+  type HouseholdMembership,
+  type HouseholdRole,
   type MonthData
 } from './lib/data'
 import {
@@ -32,23 +41,55 @@ import {
   nextMonthlyPeriod,
   previousMonthlyPeriod,
   type BudgetCycleSettings,
+  type TransactionRecord,
   type TransactionType
 } from './lib/budget'
 
 type Screen = 'home' | 'stats' | 'budget' | 'data'
 
+const roleText = (role: HouseholdRole) => {
+  switch (role) {
+    case 'owner':
+      return '所有者'
+    case 'admin':
+      return '管理员'
+    default:
+      return '成员'
+  }
+}
+
+const inviteFromLocation = (): string | null => {
+  if (typeof window === 'undefined') return null
+  const token = new URLSearchParams(window.location.search).get('invite')
+  if (token) {
+    localStorage.setItem('familybudget.pendingInvite', token)
+  }
+  return token ?? localStorage.getItem('familybudget.pendingInvite')
+}
+
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [ready, setReady] = useState(false)
   const [household, setHousehold] = useState<Household | null>(null)
+  const [memberships, setMemberships] = useState<HouseholdMembership[]>([])
+  const [role, setRole] = useState<HouseholdRole>('member')
+  const [members, setMembers] = useState<FamilyMember[]>([])
+  const [profileName, setProfileName] = useState('')
   const [categories, setCategories] = useState<CategoryRow[]>([])
   const [selected, setSelected] = useState<LocalDate>(todayLocal())
   const [data, setData] = useState<MonthData | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [screen, setScreen] = useState<Screen>('home')
   const [showAdd, setShowAdd] = useState(false)
   const [showAccount, setShowAccount] = useState(false)
+  const [showFamily, setShowFamily] = useState(false)
+  const [pendingInvite, setPendingInvite] = useState<string | null>(
+    inviteFromLocation
+  )
+  const processedInvite = useRef<string | null>(null)
+  const selectedRef = useRef(selected)
   const swRegistration = useRef<ServiceWorkerRegistration | null>(null)
 
   const {
@@ -62,6 +103,10 @@ export default function App() {
   })
 
   const buildId = import.meta.env.VITE_BUILD_ID || 'dev'
+
+  useEffect(() => {
+    selectedRef.current = selected
+  }, [selected])
 
   useEffect(() => {
     // Remove access/refresh tokens from the address bar after the confirmation
@@ -143,11 +188,29 @@ export default function App() {
     }
   }, [])
 
+  const applyHousehold = (result: {
+    memberships: HouseholdMembership[]
+    household: Household
+    role: HouseholdRole
+    categories: CategoryRow[]
+  }) => {
+    setMemberships(result.memberships)
+    setHousehold(result.household)
+    setRole(result.role)
+    setCategories(result.categories)
+    setSelected(todayLocal())
+  }
+
   useEffect(() => {
     if (!session?.user) {
       setHousehold(null)
+      setMemberships([])
+      setMembers([])
+      setRole('member')
+      setProfileName('')
       setCategories([])
       setData(null)
+      setShowFamily(false)
       return
     }
 
@@ -155,26 +218,43 @@ export default function App() {
     setLoading(true)
     setError(null)
 
-    ensureHousehold(session.user.id)
-      .then((result) => {
+    ;(async () => {
+      try {
+        const email = session.user.email ?? '我'
+        const fallback = email.includes('@') ? email.split('@')[0] : '我'
+        const name = await ensureProfile(session.user.id, fallback)
         if (canceled) return
-        setHousehold(result.household)
-        setCategories(result.categories)
-        setSelected(todayLocal())
-      })
-      .catch((err) => {
+        setProfileName(name)
+
+        const result = await ensureHousehold(session.user.id)
+        if (canceled) return
+        applyHousehold(result)
+      } catch (err) {
         if (!canceled) {
           setError(err instanceof Error ? err.message : String(err))
         }
-      })
-      .finally(() => {
+      } finally {
         if (!canceled) setLoading(false)
-      })
+      }
+    })()
 
     return () => {
       canceled = true
     }
   }, [session?.user.id])
+
+  const refreshMembers = useCallback(async () => {
+    if (!household || !session?.user) return
+    try {
+      setMembers(await loadMembers(household.id, session.user.id))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }, [household, session?.user.id])
+
+  useEffect(() => {
+    if (household) void refreshMembers()
+  }, [household?.id, refreshMembers])
 
   const refresh = useCallback(
     async (anchor: LocalDate) => {
@@ -198,14 +278,104 @@ export default function App() {
     if (household) void refresh(selected)
   }, [household, selected, refresh])
 
+  // Live family updates: a member's writing refreshes everyone's view.
+  useEffect(() => {
+    if (!household) return
+
+    let timer: number | undefined
+    const schedule = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        void refresh(selectedRef.current)
+        void refreshMembers()
+      }, 450)
+    }
+
+    const channel = supabase
+      .channel(`household-${household.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'transactions',
+          filter: `household_id=eq.${household.id}`
+        },
+        schedule
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'budget_instances' },
+        schedule
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'budget_periods',
+          filter: `household_id=eq.${household.id}`
+        },
+        schedule
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'household_members',
+          filter: `household_id=eq.${household.id}`
+        },
+        schedule
+      )
+      .subscribe()
+
+    return () => {
+      window.clearTimeout(timer)
+      void supabase.removeChannel(channel)
+    }
+  }, [household?.id, refresh, refreshMembers])
+
+  // Opening an invite link joins after login and switches to that household.
+  useEffect(() => {
+    if (!session?.user || !household || !pendingInvite) return
+    const token = extractInviteToken(pendingInvite)
+    if (!token || processedInvite.current === token) return
+    processedInvite.current = token
+
+    ;(async () => {
+      setLoading(true)
+      try {
+        const joinedId = await acceptHouseholdInvite(token)
+        localStorage.setItem(activeHouseholdKey, joinedId)
+        localStorage.removeItem('familybudget.pendingInvite')
+        setPendingInvite(null)
+        window.history.replaceState(null, '', window.location.pathname)
+
+        const result = await ensureHousehold(session.user.id)
+        applyHousehold(result)
+        const joined = result.memberships.find(
+          (item) => item.household.id === joinedId
+        )
+        setNotice(`已加入家庭「${joined?.household.name ?? '新家庭'}」`)
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err))
+        localStorage.removeItem('familybudget.pendingInvite')
+        setPendingInvite(null)
+        window.history.replaceState(null, '', window.location.pathname)
+      } finally {
+        setLoading(false)
+      }
+    })()
+  }, [session?.user.id, household?.id, pendingInvite])
+
   const settings: BudgetCycleSettings = household
     ? settingsFromHousehold(household)
     : defaultSettings
   const currentPeriod = monthlyPeriod(todayLocal(), settings)
   const viewPeriod = data?.monthly?.period ?? monthlyPeriod(selected, settings)
   const isCurrent = sameDate(viewPeriod.start, currentPeriod.start)
-  const canGoNext =
-    compareDates(viewPeriod.start, currentPeriod.start) < 0
+  const canGoNext = compareDates(viewPeriod.start, currentPeriod.start) < 0
 
   const goPrev = () => {
     setSelected(previousMonthlyPeriod(viewPeriod, settings).start)
@@ -219,8 +389,17 @@ export default function App() {
   }
 
   const email = session?.user.email ?? '未登录'
-  const accountName = email.includes('@') ? email.split('@')[0] : '我'
+  const fallbackName = email.includes('@') ? email.split('@')[0] : '我'
+  const accountName = profileName || fallbackName
   const avatarInitial = accountName.slice(0, 1).toUpperCase() || '我'
+  const isAdmin = role === 'owner' || role === 'admin'
+  const memberNames = useMemo(
+    () =>
+      Object.fromEntries(
+        members.map((member) => [member.userId, member.displayName])
+      ),
+    [members]
+  )
 
   const handleAdd = async (input: {
     type: TransactionType
@@ -244,13 +423,22 @@ export default function App() {
     await refresh(selected)
   }
 
+  const canDelete = (transaction: TransactionRecord) =>
+    isAdmin || transaction.createdBy === session?.user.id
+
+  const openBudget = () => {
+    if (!isAdmin) {
+      setError('只有所有者/管理员可以修改家庭预算')
+      return
+    }
+    setScreen('budget')
+  }
+
   const handleBudgetSaved = async () => {
     if (!session?.user) return
     const result = await ensureHousehold(session.user.id)
-    setHousehold(result.household)
-    setCategories(result.categories)
+    applyHousehold(result)
     setScreen('home')
-    setSelected(todayLocal())
     const next = await loadMonth(result.household, todayLocal())
     setData(next)
   }
@@ -260,10 +448,33 @@ export default function App() {
     await refresh(todayLocal())
   }
 
+  const switchHousehold = async (householdId: string) => {
+    if (!session?.user) return
+    localStorage.setItem(activeHouseholdKey, householdId)
+    setLoading(true)
+    try {
+      const result = await ensureHousehold(session.user.id)
+      applyHousehold(result)
+      setNotice(`已切换到「${result.household.name}」`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleJoined = async (householdId: string) => {
+    if (!session?.user) return
+    localStorage.setItem(activeHouseholdKey, householdId)
+    const result = await ensureHousehold(session.user.id)
+    applyHousehold(result)
+  }
+
   const signOut = async () => {
     await supabase.auth.signOut()
     setScreen('home')
     setShowAccount(false)
+    setShowFamily(false)
     setShowAdd(false)
     setData(null)
   }
@@ -302,10 +513,7 @@ export default function App() {
             <button onClick={() => void updateServiceWorker(true)}>
               立即更新
             </button>
-            <button
-              className="ghost"
-              onClick={() => setNeedRefresh(false)}
-            >
+            <button className="ghost" onClick={() => setNeedRefresh(false)}>
               稍后
             </button>
           </div>
@@ -319,6 +527,13 @@ export default function App() {
         </div>
       )}
 
+      {notice && (
+        <div className="alert success dismissible">
+          <span>{notice}</span>
+          <button onClick={() => setNotice(null)}>×</button>
+        </div>
+      )}
+
       <Home
         household={household}
         monthData={data}
@@ -327,10 +542,12 @@ export default function App() {
         isCurrent={isCurrent}
         canGoNext={canGoNext}
         avatarInitial={avatarInitial}
+        memberNames={memberNames}
+        canManageBudgets={isAdmin}
         onPrev={goPrev}
         onNext={goNext}
         onAdd={() => setShowAdd(true)}
-        onOpenBudget={() => setScreen('budget')}
+        onOpenBudget={openBudget}
         onOpenStats={() => setScreen('stats')}
         onOpenAccount={() => setShowAccount(true)}
       />
@@ -341,6 +558,8 @@ export default function App() {
           periodStart={viewPeriod.start}
           periodEnd={viewPeriod.end}
           title={isCurrent ? '本月明细' : `${monthTitle(viewPeriod.start)}明细`}
+          memberNames={memberNames}
+          canDelete={canDelete}
           onDelete={handleDelete}
           onClose={() => setScreen('home')}
         />
@@ -380,18 +599,41 @@ export default function App() {
           displayName={accountName}
           avatarInitial={avatarInitial}
           buildId={buildId}
-          onCheckUpdate={checkForUpdates}
-          onForceRefresh={forceRefresh}
+          householdName={household.name}
+          role={roleText(role)}
+          canManage={isAdmin}
           onClose={() => setShowAccount(false)}
+          onOpenFamily={() => {
+            setShowAccount(false)
+            setShowFamily(true)
+          }}
           onOpenBudget={() => {
             setShowAccount(false)
-            setScreen('budget')
+            openBudget()
           }}
           onOpenData={() => {
             setShowAccount(false)
             setScreen('data')
           }}
+          onCheckUpdate={checkForUpdates}
+          onForceRefresh={forceRefresh}
           onSignOut={signOut}
+        />
+      )}
+
+      {showFamily && (
+        <FamilyPage
+          household={household}
+          role={role}
+          memberships={memberships}
+          members={members}
+          currentUserId={session.user.id}
+          displayName={accountName}
+          onClose={() => setShowFamily(false)}
+          onSwitchHousehold={switchHousehold}
+          onJoined={handleJoined}
+          onRefreshMembers={refreshMembers}
+          onNameSaved={setProfileName}
         />
       )}
 

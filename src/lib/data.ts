@@ -30,6 +30,8 @@ import {
   type LocalDate
 } from './date'
 
+export type HouseholdRole = 'owner' | 'admin' | 'member'
+
 export interface Household {
   id: string
   name: string
@@ -38,6 +40,18 @@ export interface Household {
   cycle_start_day: number
   annual_start_month: number
   annual_start_day: number
+}
+
+export interface HouseholdMembership {
+  household: Household
+  role: HouseholdRole
+}
+
+export interface FamilyMember {
+  userId: string
+  displayName: string
+  role: HouseholdRole
+  status: string
 }
 
 export interface CategoryRow {
@@ -187,45 +201,219 @@ const seedDefaultPlans = async (
   if (insertError) throw new Error(errorMessage(insertError))
 }
 
-export const ensureHousehold = async (
+export const activeHouseholdKey = 'familybudget.activeHousehold'
+
+export const loadMemberships = async (
   userId: string
-): Promise<{ household: Household; categories: CategoryRow[] }> => {
-  const { data: membership, error: memberError } = await supabase
+): Promise<HouseholdMembership[]> => {
+  const { data, error } = await supabase
     .from('household_members')
-    .select('household_id, role, status, households(*)')
+    .select('role, status, households(*)')
     .eq('user_id', userId)
     .eq('status', 'active')
-    .limit(1)
-    .maybeSingle()
+    .order('joined_at')
 
-  if (memberError) throw new Error(errorMessage(memberError))
+  if (error) throw new Error(errorMessage(error))
 
-  if (membership) {
-    const household = (membership as any).households as Household | null
-    if (household) {
-      await seedCategories(household.id)
-      await seedDefaultPlans(household.id, userId, settingsFromHousehold(household))
-      return { household, categories: await loadCategories(household.id) }
-    }
+  return ((data ?? []) as any[])
+    .filter((row) => row.households)
+    .map((row) => ({
+      household: row.households as Household,
+      role: (row.role ?? 'member') as HouseholdRole
+    }))
+}
+
+interface HouseholdBootstrapResult {
+  memberships: HouseholdMembership[]
+  household: Household
+  role: HouseholdRole
+  categories: CategoryRow[]
+}
+
+let householdRequest:
+  | { userId: string; promise: Promise<HouseholdBootstrapResult> }
+  | null = null
+
+export const ensureHousehold = async (
+  userId: string
+): Promise<HouseholdBootstrapResult> => {
+  if (householdRequest?.userId === userId) {
+    return householdRequest.promise
   }
 
-  const { data: created, error: createError } = await supabase
-    .from('households')
-    .insert({
-      name: '我的家庭',
-      owner_id: userId,
-      currency: 'CNY',
-      cycle_start_day: 1,
-      annual_start_month: 1,
-      annual_start_day: 1
-    })
-    .select('*')
-    .single()
+  const promise = ensureHouseholdInner(userId)
+  householdRequest = { userId, promise }
+  try {
+    return await promise
+  } finally {
+    householdRequest = null
+  }
+}
 
-  const household = requireData(created as Household | null, createError)
-  await seedCategories(household.id)
-  await seedDefaultPlans(household.id, userId, settingsFromHousehold(household))
-  return { household, categories: await loadCategories(household.id) }
+const ensureHouseholdInner = async (
+  userId: string
+): Promise<HouseholdBootstrapResult> => {
+  let memberships = await loadMemberships(userId)
+
+  if (memberships.length === 0) {
+    const { data: created, error: createError } = await supabase
+      .from('households')
+      .insert({
+        name: '我的家庭',
+        owner_id: userId,
+        currency: 'CNY',
+        cycle_start_day: 1,
+        annual_start_month: 1,
+        annual_start_day: 1
+      })
+      .select('*')
+      .single()
+
+    const household = requireData(created as Household | null, createError)
+    await seedCategories(household.id)
+    await seedDefaultPlans(household.id, userId, settingsFromHousehold(household))
+    memberships = [{ household, role: 'owner' }]
+  }
+
+  const stored =
+    typeof localStorage !== 'undefined'
+      ? localStorage.getItem(activeHouseholdKey)
+      : null
+  const active =
+    memberships.find((item) => item.household.id === stored) ?? memberships[0]
+
+  return {
+    memberships,
+    household: active.household,
+    role: active.role,
+    categories: await loadCategories(active.household.id)
+  }
+}
+
+export const ensureProfile = async (
+  userId: string,
+  displayName: string
+): Promise<string> => {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, display_name')
+    .eq('id', userId)
+    .maybeSingle()
+
+  if (error) throw new Error(errorMessage(error))
+
+  if (!data) {
+    const { error: insertError } = await supabase
+      .from('profiles')
+      .upsert(
+        { id: userId, display_name: displayName },
+        { onConflict: 'id', ignoreDuplicates: true }
+      )
+    if (insertError) throw new Error(errorMessage(insertError))
+    return displayName
+  }
+
+  if (!data.display_name) {
+    const { error: updateError } = await supabase
+      .from('profiles')
+      .update({ display_name: displayName })
+      .eq('id', userId)
+    if (updateError) throw new Error(errorMessage(updateError))
+    return displayName
+  }
+
+  return data.display_name
+}
+
+export const updateProfileName = async (
+  userId: string,
+  displayName: string
+): Promise<void> => {
+  const { error } = await supabase.from('profiles').upsert(
+    { id: userId, display_name: displayName },
+    { onConflict: 'id' }
+  )
+  if (error) throw new Error(errorMessage(error))
+}
+
+export const loadMembers = async (
+  householdId: string,
+  currentUserId?: string
+): Promise<FamilyMember[]> => {
+  const { data, error } = await supabase
+    .from('household_members')
+    .select('user_id, role, status, joined_at')
+    .eq('household_id', householdId)
+    .eq('status', 'active')
+    .order('joined_at')
+
+  if (error) throw new Error(errorMessage(error))
+
+  const rows = (data ?? []) as any[]
+  const ids = rows.map((row) => row.user_id)
+  let names = new Map<string, string>()
+
+  if (ids.length > 0) {
+    const { data: profiles, error: profileError } = await supabase
+      .from('profiles')
+      .select('id, display_name')
+      .in('id', ids)
+    if (profileError) throw new Error(errorMessage(profileError))
+    names = new Map(
+      ((profiles ?? []) as any[])
+        .filter((profile) => profile.display_name)
+        .map((profile) => [profile.id, profile.display_name])
+    )
+  }
+
+  return rows.map((row) => ({
+    userId: row.user_id,
+    displayName:
+      names.get(row.user_id) ??
+      (row.user_id === currentUserId
+        ? '我'
+        : `成员 ${String(row.user_id).slice(0, 4)}`),
+    role: (row.role ?? 'member') as HouseholdRole,
+    status: row.status
+  }))
+}
+
+export const createHouseholdInvite = async (
+  householdId: string,
+  role: 'admin' | 'member' = 'member'
+): Promise<{ token: string; expiresAt?: string }> => {
+  const { data, error } = await supabase.rpc('create_household_invite', {
+    target_household: householdId,
+    invite_role: role,
+    invite_email: null,
+    valid_days: 7
+  })
+  if (error) throw new Error(errorMessage(error))
+
+  const row = Array.isArray(data) ? data[0] : data
+  if (!row?.token) throw new Error('生成邀请失败')
+  return { token: row.token, expiresAt: row.expires_at }
+}
+
+export const acceptHouseholdInvite = async (
+  token: string
+): Promise<string> => {
+  const { data, error } = await supabase.rpc('accept_household_invite', {
+    invite_token: token
+  })
+  if (error) throw new Error(errorMessage(error))
+  return data as string
+}
+
+export const extractInviteToken = (input: string): string => {
+  const trimmed = input.trim()
+  if (!trimmed) return ''
+  try {
+    const url = new URL(trimmed)
+    return url.searchParams.get('invite') ?? trimmed
+  } catch {
+    return trimmed
+  }
 }
 
 export const loadPlans = async (householdId: string): Promise<BudgetPlan[]> => {
@@ -376,7 +564,7 @@ const loadTransactions = async (
   const { data, error } = await supabase
     .from('transactions')
     .select(
-      'id, occurred_at, occurred_on, type, amount_cents, category_id, note, created_at, categories(name)'
+      'id, occurred_at, occurred_on, type, amount_cents, category_id, created_by, note, created_at, categories(name)'
     )
     .eq('household_id', householdId)
     .gte('occurred_on', isoDate(start))
@@ -396,6 +584,7 @@ const loadTransactions = async (
       amountCents: row.amount_cents,
       category: category?.name ?? 'Others',
       categoryId: row.category_id,
+      createdBy: row.created_by,
       note: row.note ?? '',
       account: 'Default',
       currency: 'CNY',

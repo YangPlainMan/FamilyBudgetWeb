@@ -28,6 +28,8 @@ interface HomeProps {
   isCurrent: boolean
   canGoNext: boolean
   avatarInitial: string
+  memberNames: Record<string, string>
+  canManageBudgets: boolean
   onPrev: () => void
   onNext: () => void
   onAdd: () => void
@@ -77,6 +79,8 @@ export default function Home({
   isCurrent,
   canGoNext,
   avatarInitial,
+  memberNames,
+  canManageBudgets,
   onPrev,
   onNext,
   onAdd,
@@ -179,14 +183,20 @@ export default function Home({
                 已超支 ¥{money(projection.overspentCents)}
               </div>
             )}
-            <div className="budget-edit-hint">修改预算 ›</div>
+            <div className="budget-edit-hint">
+              {canManageBudgets ? '修改预算 ›' : '仅所有者/管理员可修改预算'}
+            </div>
           </>
         ) : (
           <div className="budget-empty">
             <span>
               {isCurrent ? '还没有设置月度预算' : '该月没有预算记录'}
             </span>
-            <span className="budget-edit-hint">点按设置预算 ›</span>
+            <span className="budget-edit-hint">
+              {canManageBudgets
+                ? '点按设置预算 ›'
+                : '仅所有者/管理员可修改预算'}
+            </span>
           </div>
         )}
       </button>
@@ -270,6 +280,10 @@ export default function Home({
                         <span>{displayName(transaction.category)}</span>
                         <span className="muted small">
                           {timeLabel(transaction.occurredAt)}
+                          {transaction.createdBy &&
+                          memberNames[transaction.createdBy]
+                            ? ` · ${memberNames[transaction.createdBy]}`
+                            : ''}
                         </span>
                       </div>
                       <span

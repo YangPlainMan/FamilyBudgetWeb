@@ -56,6 +56,7 @@ export interface TransactionRecord {
   amountCents: number
   category: string
   categoryId?: string | null
+  createdBy?: string | null
   note: string
   account: string
   currency: string
