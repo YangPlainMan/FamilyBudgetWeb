@@ -186,6 +186,43 @@ export const selectableLeaves = (
 ): CategoryRow[] =>
   tree.activeTemplateLeaves.filter((row) => row.kind === kind)
 
+/**
+ * Resolve the category shown when opening the add/edit form.
+ *
+ * New transactions intentionally start with no category selected: picking the
+ * first leaf in the picker order silently filed entries under an arbitrary
+ * category (previously 宠物). The user must choose explicitly (or save an
+ * edit that already has a resolvable category).
+ */
+export const initialCategorySelection = (
+  tree: CategoryTree,
+  initial?: {
+    categoryId?: string | null
+    category?: string
+    type?: TransactionRecord['type']
+  }
+): string => {
+  if (!initial) return ''
+  if (initial.categoryId && tree.byId.has(initial.categoryId)) {
+    return initial.categoryId
+  }
+  const canonical = (initial.category ?? '').trim()
+  if (!canonical) return ''
+  const kind: CategoryKind = initial.type === 'income' ? 'income' : 'expense'
+  const match = tree.rows.find(
+    (row) =>
+      Boolean(row.parent_id) &&
+      row.kind === kind &&
+      (row.name === canonical ||
+        (row.display_name ?? '').trim() === canonical)
+  )
+  if (match) return match.id
+  return (
+    tree.leaves.find((row) => row.kind === kind && row.name === canonical)?.id ??
+    ''
+  )
+}
+
 /** Legacy leaves grouped under their read-only 未细分 parent. */
 export const legacyLeaves = (
   tree: CategoryTree,

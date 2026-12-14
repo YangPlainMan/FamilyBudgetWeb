@@ -19,11 +19,11 @@ import {
   categoryDisplayName,
   categoryIcon,
   categoryPath,
+  initialCategorySelection,
   isDefaultCollapsedCategory,
   isLegacyLeaf,
   selectableGroups,
-  selectableLeaves,
-  type CategoryTree
+  selectableLeaves
 } from '../lib/categoryTree'
 import {
   prunePins,
@@ -60,9 +60,6 @@ interface TypeOption {
 const kindForType = (type: TransactionType): CategoryKind =>
   type === 'income' ? 'income' : 'expense'
 
-const fallbackId = (tree: CategoryTree, kind: CategoryKind): string =>
-  selectableLeaves(tree, kind)[0]?.id ?? ''
-
 /**
  * Shared add/edit transaction form. Categories are selected by UUID from the
  * two-level tree; parents are headings only. The form never creates a category
@@ -84,29 +81,9 @@ export default function TransactionForm({
   const [amount, setAmount] = useState(
     initial ? money(initial.amountCents) : ''
   )
-  const [categoryId, setCategoryId] = useState(() => {
-    if (initial?.categoryId && tree.byId.has(initial.categoryId)) {
-      return initial.categoryId
-    }
-    // Cache/legacy records may only carry a name.
-    const canonical = (initial?.category ?? '').trim()
-    const match = tree.rows.find(
-      (row) =>
-        Boolean(row.parent_id) &&
-        row.kind === kindForType(initial?.type ?? 'expense') &&
-        (row.name === canonical ||
-          (row.display_name ?? '').trim() === canonical)
-    )
-    return (
-      match?.id ??
-      tree.leaves.find(
-        (row) =>
-          row.kind === kindForType(initial?.type ?? 'expense') &&
-          row.name === canonical
-      )?.id ??
-      fallbackId(tree, kindForType(initial?.type ?? 'expense'))
-    )
-  })
+  const [categoryId, setCategoryId] = useState(() =>
+    initialCategorySelection(tree, initial)
+  )
   const [note, setNote] = useState(initial?.note ?? '')
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>(() =>
     (initial?.tags ?? []).map((tag) => tag.id)
@@ -212,7 +189,6 @@ export default function TransactionForm({
   const changeType = (next: TransactionType) => {
     setType(next)
     const nextKind = kindForType(next)
-    const nextLeaves = selectableLeaves(tree, nextKind)
     const row = tree.byId.get(categoryId)
     const preserveLegacy = Boolean(
       row &&
@@ -226,7 +202,9 @@ export default function TransactionForm({
       row.archived_at ||
       (isLegacyLeaf(tree, row) && !preserveLegacy)
     ) {
-      setCategoryId(nextLeaves[0]?.id ?? '')
+      // Do not auto-pick a different category on type switch; require a
+      // deliberate selection so entries are never filed silently.
+      setCategoryId('')
     }
   }
 
@@ -331,11 +309,13 @@ export default function TransactionForm({
             ))}
           </div>
 
-          {current && (
+          {current ? (
             <p className="picker-selected">
               已选：{categoryPath(tree, current)}
               {currentIsLegacy ? '（历史分类）' : ''}
             </p>
+          ) : (
+            <p className="picker-selected muted">请选择分类</p>
           )}
 
           <section className="picker-section tag-picker-section">

@@ -3,6 +3,7 @@ import {
   buildCategoryTree,
   categoryGroupHasData,
   categoryPath,
+  initialCategorySelection,
   isDefaultCollapsedCategory,
   legacyLeaves,
   selectableGroups,
@@ -285,5 +286,36 @@ describe('parent spending rollup', () => {
       cents: 700,
       legacy: true
     })
+  })
+
+  it('does not silently select a category for a new transaction', () => {
+    const templateTree = buildCategoryTree(templateCategoryRows())
+    expect(selectableLeaves(templateTree, 'expense').length).toBeGreaterThan(0)
+    expect(initialCategorySelection(templateTree)).toBe('')
+  })
+
+  it('resolves edit selections by id or name and never falls back to the first leaf', () => {
+    const templateTree = buildCategoryTree(templateCategoryRows())
+    const pet = templateTree.rows.find((row) => row.display_name === '宠物')
+    expect(pet).toBeTruthy()
+    expect(
+      initialCategorySelection(templateTree, {
+        categoryId: pet!.id,
+        category: '宠物',
+        type: 'expense'
+      })
+    ).toBe(pet!.id)
+    expect(
+      initialCategorySelection(templateTree, {
+        category: '宠物',
+        type: 'expense'
+      })
+    ).toBe(pet!.id)
+    expect(
+      initialCategorySelection(templateTree, {
+        category: '不存在的分类',
+        type: 'expense'
+      })
+    ).toBe('')
   })
 })
