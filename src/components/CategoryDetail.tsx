@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { canonicalId, displayName, emojiFor } from '../lib/categories'
 import {
+  isBudgetConfigured,
   projectWithSpending,
   spendingIndex,
   type Budget,
@@ -133,7 +134,8 @@ export default function CategoryDetail({
     monthlyAvailable > 0
       ? Math.min(1, projection.spentCents / monthlyAvailable)
       : 0
-  const over = projection.overspentCents > 0
+  const configured = isBudgetConfigured(budget, rollover)
+  const over = configured && projection.overspentCents > 0
   const carryover = rollover?.carryoverCents ?? 0
   const annualBudget = rollover?.annualBudgetCents ?? budget.amountCents * 12
   const annualRemaining =
@@ -171,28 +173,37 @@ export default function CategoryDetail({
               {moneyWithSign(projection.spentCents)}
             </strong>
           </div>
-          <div className="progress-track">
-            <div
-              className={`progress-fill status-${projection.status}`}
-              style={{ width: `${ratio * 100}%` }}
-            />
-          </div>
-          <div className="budget-meta">
-            <span>本月可用 ¥{money(monthlyAvailable)}</span>
-            <span>
-              {over
-                ? `本月超 ¥${money(projection.overspentCents)}`
-                : `本月剩 ¥${money(projection.remainingCents)}`}
-            </span>
-          </div>
-          <div className="detail-rollover-note">
-            基准 ¥{money(budget.amountCents)} · 结转{' '}
-            {carryover >= 0 ? '+' : '-'}¥{money(Math.abs(carryover))} ·{' '}
-            {annualRemaining >= 0
-              ? `年度剩 ¥${money(annualRemaining)}`
-              : `年度超 ¥${money(-annualRemaining)}`}{' '}
-            / ¥{money(annualBudget)}
-          </div>
+          {configured ? (
+            <>
+              <div className="progress-track">
+                <div
+                  className={`progress-fill status-${projection.status}`}
+                  style={{ width: `${ratio * 100}%` }}
+                />
+              </div>
+              <div className="budget-meta">
+                <span>本月可用 ¥{money(monthlyAvailable)}</span>
+                <span>
+                  {over
+                    ? `本月超 ¥${money(projection.overspentCents)}`
+                    : `本月剩 ¥${money(projection.remainingCents)}`}
+                </span>
+              </div>
+              <div className="detail-rollover-note">
+                基准 ¥{money(budget.amountCents)} · 结转{' '}
+                {carryover >= 0 ? '+' : '-'}¥{money(Math.abs(carryover))} ·{' '}
+                {annualRemaining >= 0
+                  ? `年度剩 ¥${money(annualRemaining)}`
+                  : `年度超 ¥${money(-annualRemaining)}`}{' '}
+                / ¥{money(annualBudget)}
+              </div>
+            </>
+          ) : (
+            <div className="budget-meta">
+              <span>未设置预算</span>
+              <span>仅显示本月支出</span>
+            </div>
+          )}
         </section>
 
         {filterTags.length > 0 && (

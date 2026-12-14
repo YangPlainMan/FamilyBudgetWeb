@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  isBudgetConfigured,
   project,
   projectWithSpending,
   spendingIndex,
@@ -121,5 +122,32 @@ describe('project net refund semantics', () => {
     const projection = project(diningBudget, refundOnly)
     expect(projection.spentCents).toBe(-500)
     expect(projection.remainingCents).toBe(5_500)
+  })
+
+  it('treats a zero budget with no rollover as unconfigured', () => {
+    expect(isBudgetConfigured({ amountCents: 0 })).toBe(false)
+    expect(isBudgetConfigured({ amountCents: 0 }, null)).toBe(false)
+    expect(
+      isBudgetConfigured(
+        { amountCents: 0 },
+        { monthlyAvailableCents: 0, annualBudgetCents: 0 }
+      )
+    ).toBe(false)
+  })
+
+  it('keeps configured budgets and rollover-only budgets configured', () => {
+    expect(isBudgetConfigured({ amountCents: 5_000 })).toBe(true)
+    expect(
+      isBudgetConfigured(
+        { amountCents: 0 },
+        { monthlyAvailableCents: 0, annualBudgetCents: 36_000 }
+      )
+    ).toBe(true)
+    expect(
+      isBudgetConfigured(
+        { amountCents: 0 },
+        { monthlyAvailableCents: 1_000, annualBudgetCents: 0 }
+      )
+    ).toBe(true)
   })
 })

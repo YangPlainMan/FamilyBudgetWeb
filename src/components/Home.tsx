@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import {
   categoryBudgets as categoryBudgetList,
   categoryKey,
+  isBudgetConfigured,
   monthlyTotal,
   projectWithSpending,
   spendingIndex,
@@ -49,6 +50,7 @@ interface CategoryBudgetEntry {
   ratio: number
   carryover: number
   annualRemaining: number
+  configured: boolean
 }
 
 interface CategoryBudgetGroup {
@@ -57,6 +59,7 @@ interface CategoryBudgetGroup {
   rows: CategoryBudgetEntry[]
   subtotalSpent: number
   subtotalAvailable: number
+  hasBudget: boolean
 }
 
 interface HomeProps {
@@ -143,6 +146,7 @@ export default function Home({
         null
       const rollover =
         monthData.rollovers?.[categoryKey(budget.categoryId, budget.category)]
+      const configured = isBudgetConfigured(budget, rollover)
       const availableCents = Math.max(
         0,
         rollover?.monthlyAvailableCents ?? budget.amountCents
@@ -163,7 +167,8 @@ export default function Home({
         projectionValue,
         ratio,
         carryover: rollover?.carryoverCents ?? 0,
-        annualRemaining: rollover?.annualRemainingCents ?? 0
+        annualRemaining: rollover?.annualRemainingCents ?? 0,
+        configured
       }
     }
 
@@ -266,11 +271,13 @@ export default function Home({
           label: parent ? categoryDisplayName(parent) : '其他',
           rows: [],
           subtotalSpent: 0,
-          subtotalAvailable: 0
+          subtotalAvailable: 0,
+          hasBudget: false
         } satisfies CategoryBudgetGroup)
       group.rows.push(entry)
       group.subtotalSpent += entry.projectionValue.spentCents
       group.subtotalAvailable += entry.availableCents
+      group.hasBudget = group.hasBudget || entry.configured
       groups.set(key, group)
     }
 
@@ -471,8 +478,10 @@ export default function Home({
                       : ''}
                   </span>
                   <span className="muted small">
-                    {moneyWithSign(group.subtotalSpent)} / ¥
-                    {money(group.subtotalAvailable)}
+                    {moneyWithSign(group.subtotalSpent)}
+                    {group.hasBudget
+                      ? ` / ¥${money(group.subtotalAvailable)}`
+                      : ' · 未设置预算'}
                   </span>
                 </div>
                 {group.rows.map(
@@ -484,7 +493,8 @@ export default function Home({
                     projectionValue,
                     ratio,
                     carryover,
-                    annualRemaining
+                    annualRemaining,
+                    configured
                   }) => (
                     <button
                       type="button"
@@ -510,17 +520,21 @@ export default function Home({
                               : displayName(budget.category ?? '')}
                           </span>
                           <span className="muted">
-                            {moneyWithSign(projectionValue.spentCents)} / ¥
-                            {money(availableCents)}
+                            {moneyWithSign(projectionValue.spentCents)}
+                            {configured
+                              ? ` / ¥${money(availableCents)}`
+                              : ' · 未设置预算'}
                           </span>
                         </div>
-                        <div className="progress-track small">
-                          <div
-                            className={`progress-fill status-${projectionValue.status}`}
-                            style={{ width: `${ratio * 100}%` }}
-                          />
-                        </div>
-                        {rollover && (
+                        {configured && (
+                          <div className="progress-track small">
+                            <div
+                              className={`progress-fill status-${projectionValue.status}`}
+                              style={{ width: `${ratio * 100}%` }}
+                            />
+                          </div>
+                        )}
+                        {configured && rollover && (
                           <div
                             className={`category-budget-rollover ${
                               carryover < 0 || annualRemaining < 0

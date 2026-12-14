@@ -453,6 +453,22 @@ export const project = (
 ): BudgetProjection =>
   projectWithSpending(budget, spendingIndex(transactions, budget.period))
 
+/**
+ * True when a category/leaf actually has a budget configured. A zero base
+ * budget with no rollover (e.g. a spend-only leaf in a collapsed group) must
+ * display as "unconfigured", not as an over-budget of its spending.
+ */
+export const isBudgetConfigured = (
+  budget: Pick<Budget, 'amountCents'>,
+  rollover?: {
+    monthlyAvailableCents?: number
+    annualBudgetCents?: number
+  } | null
+) =>
+  budget.amountCents > 0 ||
+  (rollover?.monthlyAvailableCents ?? 0) > 0 ||
+  (rollover?.annualBudgetCents ?? 0) > 0
+
 export const monthlyTotal = (snapshot: BudgetPeriodSnapshot | null) =>
   snapshot?.budgets.find((budget) => budget.scope === 'monthlyTotal') ?? null
 
