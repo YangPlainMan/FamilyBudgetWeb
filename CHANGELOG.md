@@ -2,6 +2,101 @@
 
 > 每次更新都记录：**问题 / 原因 / 处理 / 验证 / 提交**，方便在 GitHub 上直接看懂改动逻辑。
 
+## 2026-12-14 · 分类体系 v2：11 父 / 34 子与「其他生活」折叠组
+
+### 问题
+
+- 0009 的支出模板是 17 个父分类、38 个二级分类，分类过细且分组重复
+  （购物/美容/宠物/育儿/金融/捐赠等各自单独成组），首页和选择器都很长；
+- 新的确认分类表要求 11 个支出父分类 / 34 个二级分类，并把宠物、育儿、
+  金融费用、捐赠合并到默认折叠的「其他生活」；
+- 0009 的模板行可能已被流水、预算计划、预算实例或用户自定义子分类引用，
+  直接删除会破坏历史数据；
+- 选择器、分类管理、预算设置没有“默认折叠组”的交互，其他生活若直接铺开会
+  挤占 390px 首屏；
+- 导入/CSV 仍按 0009 的稳定名/显示名匹配，升级后旧备份会落入「其他」；
+- 缓存仍可能复用 0009 的旧模板行。
+
+### 原因
+
+- 0009 只定义了第一版两级模板，且没有 `default_collapsed` 字段；
+- 模板行一旦被引用就是真实外键，不能用“删除后重建”的方式替换；
+- 旧模板的父/子关系与新分类不是一一对应（例如 consumables/home-goods
+  都归入「日用家居」，shopping/beauty 合并到「日用生活」）；
+- 导入解析没有 0009 → v2 的稳定名/显示名映射。
+
+### 处理
+
+- 新增 `supabase/migrations/0010_category_v2.sql`（**未执行**）：
+  - 完整保留 0009 的列/RLS/触发器/RPC/Realtime；只新增
+    `categories.default_collapsed`；
+  - 前置检查 0009 列、`categories_tree_guard`、`seed_default_categories`、
+    RLS 与策略，缺失时在任何写入前报错；
+  - 单事务、可重复执行。先统计每个旧 `__tpl.*` 行被
+    transactions / budget_plans / budget_instances / 子分类引用的次数；
+    未被引用的旧行按“先子后父”删除，从不删除仍有子分类的父行；
+  - 被引用的旧行只有在存在**唯一 1:1 继任者**时才原地更新
+    `display_name/parent_id/sort_order/icon/color/default_collapsed`，保留
+    原 UUID 和外键；无继任者或会多对一合并时，在写入前整体中止并列出
+    `household_id + 分类名 + 引用数`；
+  - 从不删除或重挂 `__system.*` / `__custom.*` 行；旧父级下有自定义子分类时，
+    通过原地改名保留该父级，否则中止；
+  - 为每个家庭补齐 v2 模板（支出 11 父 / 34 子，收入 4 父 / 7 子），
+    父先于子，按 `household_id+name` 幂等，只有「其他生活」为
+    `default_collapsed=true`；
+  - 保留的 0009 同名父级（social/transport/housing/other 等）按 0009 默认值
+    做 v2 元数据归一化（sort_order 1/4/5/16 → 5/3/2/9），仅在当前值仍等于
+    0009 默认值时更新，不覆盖用户手动排序/改名，使迁移路径与 RPC 新家庭顺序一致；
+  - 替换 `seed_default_categories(uuid)`，保留 security definer、固定
+    search_path、active owner/admin 校验、revoke public / grant authenticated；
+  - 不做任何 drop/truncate/disable RLS，不写 transactions/budget_plans/
+    budget_instances/budget_periods；
+  - `__tpl.*` 匹配改用 `left(c.name, 6) = '__tpl.'`，避免 `_` 被当作 LIKE 通配符；
+  - 文件头包含前置检查查询（含 `protected_children` 语义）、三张表迁移前后
+    指纹查询、每户期望计数与父级 sort_order（支出 11/34、收入 4/7）以及恢复说明。
+- `src/lib/categoryTemplate.ts`：支出模板改为最终树，收入模板不变；
+  稳定名使用 `__tpl.parent.*` / `__tpl.leaf.*`；新增 0009 → v2 旧名/显示名映射。
+- `CategoryRow` 增加 `default_collapsed`，`loadCategories` 读取；缓存版本升到
+  v3（`familybudget.cache.v3`），旧缓存行缺失字段一律按 `false` 处理；
+  退出登录清理所有 `familybudget.cache.v*.<userId>` 旧版本缓存。
+- 纯函数：`isDefaultCollapsedCategory`、`categoryGroupHasData`
+  （正预算或非零净支出）；导入解析新增 0009 模板别名步骤并使用
+  `Object.hasOwn` 查表，无法唯一解析时仍回退到 其他支出/其他收入 并统计数量。
+- 选择器：`其他生活` 默认折叠、会话内展开，展开按钮 44px 触摸目标并可见焦点；
+  已置顶的叶子仍出现在「常用」，即使所在组折叠。
+- 首页：直接使用 `categoryGroupHasData` 判断折叠组可见性，只有存在正预算或
+  非零净支出时才显示；无预算但有消费时增加仅消费行，父级小计/历史置底/
+  固定高度滚动保持。
+- 统计：`其他生活` 无净支出时不出现，有净支出时按父级 rollup 正常显示，
+  其余父级图表和子分类明细不变。
+- 分类管理：`其他生活` 可见、默认折叠、可展开、父/子仍可改名/排序/归档，
+  无硬删除；预算设置同理，只有叶子可编辑，历史/归档只读行为不变。
+
+### 验证
+
+```text
+npm run build    -> 成功（tsc --noEmit + vite build + 404）
+npm test         -> 14 files / 76 tests passed
+git diff --check -> 通过
+git status --short -> 仅本轮源码/测试/迁移/文档与 .gitignore 改动
+```
+
+- 单测覆盖：0010 SQL 与 TS 模板在 `_category_v2_final` 与 RPC 两个区块分别
+  逐字段对齐、支出 11/34 与收入 4/7、每父最多 4 个叶子、内部名唯一、
+  父/子 kind 合法、只有其他生活折叠、收入模板不变、其他支出/其他收入
+  回退存在、0009 旧稳定名/显示名解析、其他购物无法解析时回退、
+  折叠组“有数据”判断、旧缓存缺字段按 false、退出清理全部旧缓存版本、
+  原型键不当作别名、保留父级 sort_order 归一化与用户排序保护、
+  0010 的引用计数/唯一继任者/多对一中止规则静态检查。
+- 未验证（需要数据库/浏览器）：真实 Supabase 执行 0010、真实
+  RLS/trigger/RPC、迁移前后指纹、390px 视觉、PWA 离线、真实数据导入回环。
+
+### 提交
+
+- 本轮提交位于 `feature/category-v2`；用户执行并核对 `0010_category_v2.sql`
+  通过后，才合并 `main` 部署包含 `default_collapsed` 的新构建。
+  迁移完成前线上继续使用上一版本 `ebe34fe`。
+
 ## 2026-12-14 · 两级分类树与共享分类模板
 
 ### 问题

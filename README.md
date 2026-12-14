@@ -133,14 +133,42 @@ service_role / secret key 放进前端。
     再次导入时优先按内部名匹配，因此本 App 导出的 CSV 可以无损往返。
     外部账单仍可使用内建别名或历史分类名，无法识别时归入「其他/其他收入」并提示数量。
 
-## 分类体系（0009 migration）
+## 分类体系（0009 + 0010 migration）
 
 家庭共享一套两级分类：父分类只用于汇总，记账和预算只能选择二级分类。
+`0009_category_tree.sql` 建立两级树基础设施；`0010_category_v2.sql` 在其上
+增量替换为最终分类表，不删除 0009 的列、RLS、触发器或 RPC。
 
-- 推荐模板（所有者/管理员可在「账户 → 分类管理」调整）：
-  - 支出：餐饮、人情社交、生活日用、购物、交通、居住、通讯订阅、医疗健康、
-    学习教育、旅行住宿、美容个护、运动健身、宠物、育儿母婴、金融费用、捐赠、其他；
-  - 收入：工作收入、理财收入、人情收入、其他收入。
+### 最终分类表（支出 11 父 / 34 子，收入 4 父 / 7 子）
+
+所有者/管理员可在「账户 → 分类管理」调整名称、图标、颜色、排序和归档。
+
+- 支出：
+  1. 餐饮：在家做饭 / 外出吃饭 / 饮品 / 酒类
+  2. 日用生活：日用家居 / 服饰 / 数码 / 美容理发
+  3. 居住：房租房贷 / 水电物业 / 通讯
+  4. 交通：日常通勤 / 长途出行
+  5. 休闲娱乐：游戏影音 / 休闲活动 / 酒店住宿 / 景点门票
+  6. 人情社交：请客聚餐 / 节日礼物 / 红包礼金
+  7. 健康：门诊体检 / 医疗保险 / 住院 / 运动健身
+  8. 学习：书籍课程 / 学费培训
+  9. 订阅会员：视频音乐 / 软件工具 / 其他订阅
+  10. 其他：其他支出
+  11. 其他生活（默认折叠）：宠物 / 育儿 / 金融费用 / 捐赠
+- 收入（与 0009 相同）：
+  - 工作收入：工资 / 奖金
+  - 理财收入：理财收益
+  - 人情收入：红包 / 礼金
+  - 其他收入：退款 / 其他收入
+
+规则：
+
+- 父分类只汇总，不能记账或建预算；每个模板父分类最多 4 个 active 叶子；
+  叶子内部名唯一；`其他支出` / `其他收入` 是导入回退项。
+- 「其他生活」在选择器中默认折叠，展开状态只在当前表单会话内有效；
+  已置顶叶子仍出现在「常用」。分类管理和预算设置同样默认折叠、可展开。
+- 首页/统计只在「其他生活」至少有一个叶子存在正预算或非零净支出时显示；
+  无数据时整组隐藏。首页有消费但无预算时会显示仅消费行。
 - 迁移前已存在的分类不会被改写：每个家庭、每种收支各有一个只读的
   「未细分」父分类，旧分类挂在下面，名称、UUID、流水/预算关联都保持原样。
 - 父分类不能建预算；父金额由子分类自动合计。首页、统计、预算设置按父分类分组，
@@ -148,20 +176,34 @@ service_role / secret key 放进前端。
 - 每个用户最多可在本机置顶 8 个常用二级分类（localStorage，
   key 为 `familybudget.categoryPins.v1.<userId>.<householdId>`）。
   常用分类只保存在当前设备，不同步到其他设备；显式退出登录时清除。
-- 新家庭只创建推荐模板，不创建「未细分」；已有家庭由迁移补齐。
-- 迁移重复执行是安全的：历史重挂只处理尚无 `__tpl.*` / `__system.*` 行的家庭，
-  并跳过 `__custom.*` 根分类；首次执行后新建的家庭和自定义父分类不会被移动。
+- 新家庭调用 `seed_default_categories` 只创建 v2 模板，不创建「未细分」。
 
-### 手动应用迁移（部署闸门）
+### 0010 的旧模板处理与中止规则
 
-代码依赖 `0009_category_tree.sql`。**在迁移成功执行并核对指纹之前，不要把本版本部署到线上。**
+- 先统计每个 `__tpl.*` 旧行被 transactions、budget_plans、budget_instances
+  和子分类引用的次数；
+- 未被引用的旧模板行可以删除，但必须先删叶子再删父级，且从不删除仍有子分类
+  的父级；`__system.*` / `__custom.*` 永不删除或重挂；
+- 被引用的旧行只有存在唯一 1:1 新分类时，才原地更新名称/父级/排序/图标/
+  颜色/折叠标记，保留原 UUID 和外键；
+- 与 0009 同名的保留父级（如 `social/transport/housing/other`）会归一化到
+  v2 的 `sort_order`/显示名/图标/颜色；仅当当前值仍等于 0009 默认值时才更新，
+  用户手动排序或改名不会被覆盖；
+- 无继任者（例如旧叶子「其他购物」）或两个被引用旧行会合并到同一新分类时，
+  在**任何写入前**整体中止并列出家庭、分类名和引用数；
+- 用户自定义在旧模板父级下的 `__custom.*` 子分类视为必须保留的引用；该父级
+  若有唯一新父级则原地改名保留，否则中止。
 
-1. 在 Supabase Dashboard → SQL Editor 打开并完整执行
-   `supabase/migrations/0009_category_tree.sql`（或审核后 `supabase db push`）；
-2. 先记录迁移前指纹，再执行迁移，最后用相同查询核对流水和预算计划没有被改写：
+### 手动应用 0010（部署闸门）
+
+新构建会读取 `categories.default_collapsed`。**在 0010 成功执行并核对指纹之前，
+不要部署包含本版本的前端。**
+
+1. 先执行并确认 `0009_category_tree.sql` 已在线上；
+2. 记录迁移前指纹（每户执行一次）：
 
 ```sql
--- 迁移前后各执行一次，两次数值必须完全一致
+-- transactions / budget_plans / budget_instances 各执行一次，迁移前后必须一致
 select count(*) as rows,
        coalesce(sum(amount_cents), 0) as amount_sum,
        count(category_id) as with_category,
@@ -177,12 +219,34 @@ select count(*) as rows,
                       ',' order by id)) as fingerprint
 from public.budget_plans
 where household_id = '<HOUSEHOLD_ID>';
+
+select count(*) as rows,
+       coalesce(sum(amount_cents), 0) as amount_sum,
+       count(category_id) as with_category,
+       md5(string_agg(bi.id::text || ':' || coalesce(bi.category_id::text, '-'),
+                      ',' order by bi.id)) as fingerprint
+from public.budget_instances bi
+join public.budget_periods bp on bp.id = bi.period_id
+where bp.household_id = '<HOUSEHOLD_ID>';
 ```
 
-3. 迁移文件头部注释还包含列 / 约束 / 索引 / 策略、`is_household_admin` 签名和
-   null 计数的只读核对查询；
-4. 确认无误后再按团队流程部署网页版；新家庭创建会调用
-   `seed_default_categories` RPC，迁移未执行时该调用会失败。
+3. 在 Supabase Dashboard → SQL Editor 完整执行
+   `supabase/migrations/0010_category_v2.sql`（或审核后 `supabase db push`）；
+   若前置检查或引用冲突中止，事务会整体回滚，不会留下部分数据；
+4. 用同一组指纹查询核对三张表完全没变；
+5. 迁移文件头部还包含旧模板引用预检、列/触发器/RPC/RLS 前置检查、
+   每户期望计数（支出 11/34、收入 4/7）和只读核对查询；
+6. 确认无误后再部署网页版；0010 未执行时新构建的分类查询会失败。
+
+### 导入 / CSV 的旧名称解析
+
+- 导入解析顺序：v2 稳定内部名 → 显示名 → 0009 旧稳定名/旧显示名 →
+  内建/历史别名 → 精确历史名 → 其他支出/其他收入；
+- 例如旧 `__tpl.leaf.consumables`、`日用消耗`、`家居用品` 都解析到「日用家居」；
+  `服饰鞋包` → 「服饰」；`其他购物` 没有唯一继任者，会回退到「其他支出」
+  并在数据页提示数量；
+- 旧 `0009` 导出 CSV 的 `Type` 列因此仍可无损导入；新导出写 v2 稳定内部名；
+- 自有 CSV 仍保持五列格式，退款/转账方向约定不变（见上文）。
 
 ## 部署到 GitHub Pages
 
@@ -254,17 +318,17 @@ npm test
 BASE_PATH=/FamilyBudgetWeb/ npm run build
 ```
 
-本轮「性能加固与数据一致性」实际执行：
+本轮「分类体系 v2」实际执行：
 
 ```text
 npm run build -> 成功（tsc --noEmit + vite build + 生成 dist/404.html）
-npm test     -> 7 个测试文件、35 个用例全部通过
-                （日期校验、月/年度周期与非法设置、退款/转账投影、
-                 8 分类 × 500 条年度流水的结转等价、CSV 四类型往返、
-                 聚合一致性、分类别名/Map 查找）
+npm test     -> 14 个测试文件、76 个用例全部通过
+                （含 0010 SQL/TS 模板逐字段对齐、11/34 + 4/7 计数、
+                 每父最多 4 叶子、其他生活折叠、收入模板不变、
+                 0009 旧名解析、折叠组有数据判断、缓存版本与旧行兼容）
 ```
 
-本轮未运行浏览器端回归（当前环境无浏览器），未对真实 Supabase 账号做写入测试；
+本轮未运行浏览器端回归（当前环境无浏览器），未对真实 Supabase 执行 0010；
 上一轮及更早的浏览器验证记录仍保留：登录、首页默认预算、记一笔、
 预算跟随分类合计（旧版联动年度 = 月度 × 12）、柱状图/饼图、JSON 导出/导入、
 iOS 备份迁移、外部 CSV 导入、本 App CSV 导入与重复导入去重、
@@ -287,11 +351,11 @@ CSV 导出与再导入回环、分类预算内部滑动、
   每行扫描整月流水；退款按负数、转账排除、收入排除的语义保持不变；
 - 分类 `canonicalId` / `definitionFor` / 名称 / emoji / 颜色在模块加载时
   建立 Map，热路径没有线性 `find`；
-- `Stats`、`BudgetSettings`、`DataPage`、`FamilyPage` 使用
+- `Stats`、`BudgetSettings`、`DataPage`、`FamilyPage`、`CategorySettings` 使用
   `React.lazy` + `Suspense` 按需加载；
-  本次构建首屏 JS 为 506.90 kB（gzip 144.48 kB，仍有 >500 kB 提示），
-  四个页面分别输出 4.32 / 5.26 / 6.24 / 11.69 kB 的独立 chunk；
-  改动前单包为 532.21 kB；
+  本次构建首屏 JS 为 526.76 kB（gzip 150.99 kB，仍有 >500 kB 提示），
+  五个页面分别输出 5.26 / 7.51 / 11.90 / 6.24 / 10.49 kB 的独立 chunk；
+  分类 v2 未新增运行时依赖；
 - PWA 构建正常，`navigateFallback: 'index.html'`、`dist/404.html`
   与 `vite.config.ts` 语义未改动；
 - 首页路径继续使用 `loadMonth(..., { includeAnnual: false })`；
@@ -309,10 +373,14 @@ CSV 导出与再导入回环、分类预算内部滑动、
 - 离线编辑与 outbox
 - Web Push 预算提醒
 
-数据库迁移（均已通过 Management API 部署）：
+数据库迁移：
 
-- `supabase/migrations/0004_family_interaction.sql`
-- `supabase/migrations/0005_household_management.sql`
-- `supabase/migrations/0006_household_realtime.sql`
-- `supabase/migrations/0007_owner_protection.sql`
-- `supabase/migrations/0008_performance_indexes.sql`
+- 已通过 Management API 部署：
+  - `supabase/migrations/0004_family_interaction.sql`
+  - `supabase/migrations/0005_household_management.sql`
+  - `supabase/migrations/0006_household_realtime.sql`
+  - `supabase/migrations/0007_owner_protection.sql`
+  - `supabase/migrations/0008_performance_indexes.sql`
+- 需要用户手动执行并核对指纹后再部署前端：
+  - `supabase/migrations/0009_category_tree.sql`
+  - `supabase/migrations/0010_category_v2.sql`（必须先于 v2 前端部署）

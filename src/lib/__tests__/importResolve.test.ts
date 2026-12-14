@@ -80,4 +80,64 @@ describe('import category name resolution', () => {
     expect(resolution.fallback).toBe(true)
     expect(resolution.category).toBeNull()
   })
+
+  it('resolves old 0009 stable names to v2 leaves where unambiguous', () => {
+    expect(
+      resolveImportCategory('__tpl.leaf.consumables', 'expense', tree)
+    ).toMatchObject({
+      reason: 'template-alias',
+      fallback: false,
+      category: { id: templateLeafId('daily-home') }
+    })
+    expect(
+      resolveImportCategory('__tpl.leaf.home-goods', 'expense', tree)
+    ).toMatchObject({
+      category: { id: templateLeafId('daily-home') }
+    })
+    expect(
+      resolveImportCategory('__tpl.leaf.donation', 'expense', tree)
+    ).toMatchObject({
+      category: { id: templateLeafId('charity') }
+    })
+  })
+
+  it('resolves old 0009 display aliases to v2 leaves', () => {
+    expect(resolveImportCategory('服饰鞋包', 'expense', tree)).toMatchObject({
+      reason: 'template-alias',
+      category: { id: templateLeafId('clothing') }
+    })
+    expect(resolveImportCategory('日用消耗', 'expense', tree)).toMatchObject({
+      category: { id: templateLeafId('daily-home') }
+    })
+    expect(resolveImportCategory('物业维修', 'expense', tree)).toMatchObject({
+      category: { id: templateLeafId('utilities-property') }
+    })
+    expect(resolveImportCategory('利息税费', 'expense', tree)).toMatchObject({
+      category: { id: templateLeafId('finance-fees') }
+    })
+  })
+
+  it('falls back for old names without a unique v2 successor', () => {
+    const internal = resolveImportCategory(
+      '__tpl.leaf.other-shopping',
+      'expense',
+      tree
+    )
+    expect(internal.fallback).toBe(true)
+    expect(internal.category?.id).toBe(templateLeafId('other-expense'))
+
+    const display = resolveImportCategory('其他购物', 'expense', tree)
+    expect(display.fallback).toBe(true)
+    expect(display.category?.id).toBe(templateLeafId('other-expense'))
+  })
+
+  it('does not resolve Object prototype keys as template aliases', () => {
+    for (const key of ['__proto__', 'constructor', 'toString']) {
+      const resolution = resolveImportCategory(key, 'expense', tree)
+      expect(resolution.fallback, key).toBe(true)
+      expect(resolution.category?.id, key).toBe(
+        templateLeafId('other-expense')
+      )
+    }
+  })
 })

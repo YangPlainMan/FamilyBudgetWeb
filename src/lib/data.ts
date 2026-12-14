@@ -63,6 +63,7 @@ export interface CategoryRow {
   display_name: string | null
   color: string | null
   sort_order: number
+  default_collapsed: boolean
   archived_at: string | null
 }
 
@@ -123,7 +124,7 @@ export const loadCategories = async (householdId: string): Promise<CategoryRow[]
   const { data, error } = await supabase
     .from('categories')
     .select(
-      'id, household_id, name, kind, icon, parent_id, display_name, color, sort_order, archived_at'
+      'id, household_id, name, kind, icon, parent_id, display_name, color, sort_order, default_collapsed, archived_at'
     )
     .eq('household_id', householdId)
     .order('sort_order')
@@ -140,6 +141,7 @@ export const loadCategories = async (householdId: string): Promise<CategoryRow[]
     display_name: row.display_name ?? null,
     color: row.color ?? null,
     sort_order: row.sort_order ?? 0,
+    default_collapsed: row.default_collapsed === true,
     archived_at: row.archived_at ?? null
   }))
 }
@@ -1369,7 +1371,7 @@ export const importArchive = async (
     if (resolution.fallback) fallbacks += 1
     if (!resolution.category) {
       throw new Error(
-        `无法解析分类「${value}」，请先执行 0009 迁移或“应用推荐分类”`
+        `无法解析分类「${value}」，请先执行 0010 迁移或“应用推荐分类”`
       )
     }
     return resolution

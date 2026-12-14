@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildCategoryTree,
+  categoryGroupHasData,
   categoryPath,
+  isDefaultCollapsedCategory,
   legacyLeaves,
+  selectableGroups,
   selectableLeaves,
   categorySpendingByParent
 } from '../categoryTree'
@@ -147,6 +150,61 @@ describe('template integrity', () => {
     expect(new Set(templateLeaves.map((item) => item.name)).size).toBe(
       templateLeaves.length
     )
+  })
+})
+
+describe('collapsed-by-default groups', () => {
+  const tree = buildCategoryTree(templateCategoryRows())
+  const groups = selectableGroups(tree, 'expense')
+  const otherLife = groups.find(
+    (group) => group.parent.display_name === '其他生活'
+  )
+  const dining = groups.find((group) => group.parent.display_name === '餐饮')
+
+  it('exposes 其他生活 as a collapsed picker group and others as open', () => {
+    expect(otherLife).toBeTruthy()
+    expect(isDefaultCollapsedCategory(otherLife?.parent)).toBe(true)
+    expect(isDefaultCollapsedCategory(dining?.parent)).toBe(false)
+  })
+
+  it('treats a missing default_collapsed field as false for old caches', () => {
+    const legacyRow = makeCategory({
+      id: 'old',
+      name: '__tpl.parent.old',
+      display_name: '旧'
+    })
+    delete (legacyRow as { default_collapsed?: boolean }).default_collapsed
+    expect(isDefaultCollapsedCategory(legacyRow)).toBe(false)
+  })
+
+  it('shows a collapsed group only with a positive budget or non-zero spend', () => {
+    if (!otherLife || !dining) throw new Error('missing groups')
+    const pet = otherLife.leaves.find((leaf) => leaf.display_name === '宠物')
+    const home = dining.leaves.find((leaf) => leaf.display_name === '在家做饭')
+    if (!pet || !home) throw new Error('missing leaves')
+
+    expect(categoryGroupHasData(otherLife)).toBe(false)
+    expect(
+      categoryGroupHasData(otherLife, {
+        budgetAmounts: new Map([[pet.id, 100]])
+      })
+    ).toBe(true)
+    expect(
+      categoryGroupHasData(otherLife, {
+        netSpend: new Map([[pet.id, -50]])
+      })
+    ).toBe(true)
+    expect(
+      categoryGroupHasData(otherLife, {
+        budgetAmounts: new Map([[pet.id, 0]]),
+        netSpend: new Map([[pet.id, 0]])
+      })
+    ).toBe(false)
+    expect(
+      categoryGroupHasData(dining, {
+        budgetAmounts: new Map([[home.id, 1]])
+      })
+    ).toBe(true)
   })
 })
 

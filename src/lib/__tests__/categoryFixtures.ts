@@ -14,6 +14,7 @@ export const makeCategory = (
   display_name: null,
   color: null,
   sort_order: 0,
+  default_collapsed: false,
   archived_at: null,
   ...input
 })
@@ -38,7 +39,8 @@ export const templateCategoryRows = (
         icon: parent.icon,
         display_name: parent.displayName,
         color: parent.color,
-        sort_order: parent.sortOrder
+        sort_order: parent.sortOrder,
+        default_collapsed: parent.defaultCollapsed
       }),
       ...parent.leaves.map((leaf) =>
         makeCategory({

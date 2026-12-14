@@ -7,10 +7,12 @@ import type {
 } from './data'
 import { isoDate, type LocalDate } from './date'
 
-// v2 stores CategoryRow with parent_id/display_name/color/sort_order/archive
-// fields. v1 entries use a different key, so they are ignored without parsing.
-const VERSION = 2
-const KEY_PREFIX = 'familybudget.cache.v2'
+// v3 stores CategoryRow with parent_id/display_name/color/sort_order/
+// default_collapsed/archive fields. v1/v2 entries use different keys, so
+// pre-0010 template rows are ignored without parsing.
+const VERSION = 3
+const KEY_PREFIX = 'familybudget.cache.v3'
+const CACHE_KEY_ROOT = 'familybudget.cache.'
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
 export interface CachedBootstrap {
@@ -104,7 +106,17 @@ export const writeMonthCache = (
 export const clearUserCache = (userId: string) => {
   if (typeof localStorage === 'undefined') return
   try {
-    localStorage.removeItem(cacheKey(userId))
+    // Remove every cache version for this user (v1/v2/v3...), never another
+    // user's keys: the key shape is `familybudget.cache.v<N>.<userId>`.
+    const suffix = `.${userId}`
+    const keys: string[] = []
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index)
+      if (key && key.startsWith(CACHE_KEY_ROOT) && key.endsWith(suffix)) {
+        keys.push(key)
+      }
+    }
+    for (const key of keys) localStorage.removeItem(key)
   } catch {
     // Ignore.
   }

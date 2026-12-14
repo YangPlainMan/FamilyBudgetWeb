@@ -5,6 +5,7 @@ import {
   categoryDisplayName,
   categoryIcon,
   isArchivedCategory,
+  isDefaultCollapsedCategory,
   isLegacyLeaf,
   selectableLeaves
 } from '../lib/categoryTree'
@@ -66,6 +67,8 @@ export default function BudgetSettings({
   // toggles the switch. Opening and saving without edits must keep the saved
   // annual budget intact.
   const [totalsDirty, setTotalsDirty] = useState(false)
+  // Session-only expand state for collapsed-by-default groups (其他生活).
+  const [expandedGroups, setExpandedGroups] = useState<string[]>([])
 
   const editableLeaves = useMemo(
     () => selectableLeaves(tree, 'expense'),
@@ -264,6 +267,14 @@ export default function BudgetSettings({
       0
     )
 
+  const toggleGroup = (id: string) => {
+    setExpandedGroups((current) =>
+      current.includes(id)
+        ? current.filter((value) => value !== id)
+        : [...current, id]
+    )
+  }
+
   return (
     <div className="modal-page">
       <div className="modal-header">
@@ -385,19 +396,43 @@ export default function BudgetSettings({
               历史分类与已归档分类的预算只读，但仍计入合计与校验。
             </p>
             <div className="budget-category-list">
-              {groups.map((group) => (
+              {groups.map((group) => {
+                const collapsible = isDefaultCollapsedCategory(group.parent)
+                const expanded =
+                  !collapsible ||
+                  (group.parent ? expandedGroups.includes(group.parent.id) : false)
+                return (
                 <div className="budget-category-group" key={group.parent?.id ?? group.label}>
-                  <div className="budget-category-parent">
-                    <span>
-                      {group.parent ? categoryIcon(group.parent) : '🏷️'}{' '}
-                      {group.label}
-                      {group.legacy ? '（历史）' : ''}
-                    </span>
-                    <span className="muted small">
-                      合计 ¥{money(groupSubtotal(group))}
-                    </span>
-                  </div>
-                  {group.leaves.map((leaf) => {
+                  {collapsible && group.parent ? (
+                    <button
+                      type="button"
+                      className="budget-category-parent budget-category-toggle"
+                      aria-expanded={expanded}
+                      onClick={() => toggleGroup(group.parent!.id)}
+                    >
+                      <span>
+                        {categoryIcon(group.parent)} {group.label}
+                        {group.legacy ? '（历史）' : ''}
+                      </span>
+                      <span className="muted small">
+                        合计 ¥{money(groupSubtotal(group))} ·{' '}
+                        {expanded ? '收起' : '展开'}
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="budget-category-parent">
+                      <span>
+                        {group.parent ? categoryIcon(group.parent) : '🏷️'}{' '}
+                        {group.label}
+                        {group.legacy ? '（历史）' : ''}
+                      </span>
+                      <span className="muted small">
+                        合计 ¥{money(groupSubtotal(group))}
+                      </span>
+                    </div>
+                  )}
+                  {expanded &&
+                    group.leaves.map((leaf) => {
                     const editable = editableIds.has(leaf.id)
                     return (
                       <div className="budget-category-row" key={leaf.id}>
@@ -431,7 +466,8 @@ export default function BudgetSettings({
                     )
                   })}
                 </div>
-              ))}
+                )
+              })}
               {groups.length === 0 && (
                 <p className="muted small">
                   还没有可选分类，请先在分类管理中应用推荐分类。

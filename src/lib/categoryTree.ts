@@ -5,7 +5,8 @@ import {
   fallbackLeafName,
   isLegacyInternalName,
   isSystemInternalName,
-  legacyParentName
+  legacyParentName,
+  legacyTemplateLeafAliases
 } from './categoryTemplate'
 
 /**
@@ -41,6 +42,14 @@ export const categoryColor = (row: CategoryRow): string =>
 
 export const isArchivedCategory = (row: CategoryRow): boolean =>
   Boolean(row.archived_at)
+
+/**
+ * Collapsed-by-default groups are opt-in UI sections (currently 其他生活).
+ * Cached rows written before 0010 have no field, so a missing value is false.
+ */
+export const isDefaultCollapsedCategory = (
+  row: CategoryRow | null | undefined
+): boolean => row?.default_collapsed === true
 
 export const isParentCategory = (row: CategoryRow): boolean =>
   !row.parent_id
@@ -208,6 +217,27 @@ export interface CategoryGroup {
   leaves: CategoryRow[]
 }
 
+export interface CategoryGroupDataOptions {
+  /** Leaf category id -> positive budget amount in cents. */
+  budgetAmounts?: ReadonlyMap<string, number>
+  /** Leaf category id -> net expense (expense - refund) in cents. */
+  netSpend?: ReadonlyMap<string, number>
+}
+
+/**
+ * A collapsed group is shown only when at least one of its leaves has a
+ * positive budget or non-zero net spend. Used by Home/Stats visibility rules.
+ */
+export const categoryGroupHasData = (
+  group: CategoryGroup,
+  options: CategoryGroupDataOptions = {}
+): boolean =>
+  group.leaves.some((leaf) => {
+    const budget = options.budgetAmounts?.get(leaf.id) ?? 0
+    const spend = options.netSpend?.get(leaf.id) ?? 0
+    return budget > 0 || spend !== 0
+  })
+
 export const selectableGroups = (
   tree: CategoryTree,
   kind: CategoryKind
@@ -230,7 +260,13 @@ export const selectableGroups = (
 export interface ImportCategoryResolution {
   category: CategoryRow | null
   /** Which lookup step produced the result. */
-  reason: 'internal' | 'display' | 'alias' | 'legacy' | 'fallback'
+  reason:
+    | 'internal'
+    | 'display'
+    | 'template-alias'
+    | 'alias'
+    | 'legacy'
+    | 'fallback'
   /** The requested name could not be matched and fell back to 其他/其他收入. */
   fallback: boolean
 }
@@ -239,9 +275,10 @@ export interface ImportCategoryResolution {
  * Import/legacy name resolution. Runtime writes always use a UUID; this is
  * only for archives/CSVs that only carry a category name.
  *
- * Order: exact stable internal name -> exact display name -> built-in/legacy
- * alias -> exact legacy name -> 其他/其他收入 fallback. Only leaves are
- * candidates, so a parent display name can never be selected.
+ * Order: exact stable internal name -> exact display name -> old 0009
+ * template alias -> built-in/legacy alias -> exact legacy name ->
+ * 其他/其他收入 fallback. Only leaves are candidates, so a parent display name
+ * can never be selected.
  */
 export const resolveImportCategory = (
   stored: string,
@@ -268,6 +305,22 @@ export const resolveImportCategory = (
     )
     if (display) {
       return { category: display, reason: 'display', fallback: false }
+    }
+
+    const templateTarget = Object.hasOwn(legacyTemplateLeafAliases, value)
+      ? legacyTemplateLeafAliases[value]
+      : undefined
+    if (templateTarget) {
+      const migrated = leaves.find(
+        (row) => row.kind === kind && row.name === templateTarget
+      )
+      if (migrated) {
+        return {
+          category: migrated,
+          reason: 'template-alias',
+          fallback: false
+        }
+      }
     }
 
     const canonical = canonicalId(value)

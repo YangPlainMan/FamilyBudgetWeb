@@ -11,6 +11,7 @@ import {
   categoryDisplayName,
   categoryIcon,
   categoryPath,
+  isDefaultCollapsedCategory,
   isLegacyLeaf,
   selectableGroups,
   selectableLeaves,
@@ -105,6 +106,9 @@ export default function TransactionForm({
   const [pins, setPins] = useState<string[]>(() =>
     readPins(userId, householdId)
   )
+  // Session-only expand state for collapsed-by-default groups (其他生活).
+  // Nothing is persisted; closing the form restores the default.
+  const [expandedGroups, setExpandedGroups] = useState<string[]>([])
 
   const kind = kindForType(type)
   const leaves = useMemo(() => selectableLeaves(tree, kind), [tree, kind])
@@ -181,6 +185,14 @@ export default function TransactionForm({
     ) {
       setCategoryId(nextLeaves[0]?.id ?? '')
     }
+  }
+
+  const toggleGroup = (id: string) => {
+    setExpandedGroups((current) =>
+      current.includes(id)
+        ? current.filter((value) => value !== id)
+        : [...current, id]
+    )
   }
 
   const togglePinned = (id: string) => {
@@ -315,26 +327,48 @@ export default function TransactionForm({
             </section>
           )}
 
-          {groups.map((group) => (
-            <section className="picker-section" key={group.parent.id}>
-              <span className="picker-heading">
-                <span aria-hidden="true">{categoryIcon(group.parent)}</span>{' '}
-                {categoryDisplayName(group.parent)}
-              </span>
-              <div className="category-grid compact">
-                {group.leaves.map((leaf) => (
-                  <CategoryTile
-                    key={leaf.id}
-                    row={leaf}
-                    selected={leaf.id === categoryId}
-                    pinned={pins.includes(leaf.id)}
-                    onSelect={() => setCategoryId(leaf.id)}
-                    onTogglePin={() => togglePinned(leaf.id)}
-                  />
-                ))}
-              </div>
-            </section>
-          ))}
+          {groups.map((group) => {
+            const collapsible = isDefaultCollapsedCategory(group.parent)
+            const expanded =
+              !collapsible || expandedGroups.includes(group.parent.id)
+            return (
+              <section className="picker-section" key={group.parent.id}>
+                {collapsible ? (
+                  <button
+                    type="button"
+                    className="picker-heading picker-collapsible-heading"
+                    aria-expanded={expanded}
+                    onClick={() => toggleGroup(group.parent.id)}
+                  >
+                    <span aria-hidden="true">{categoryIcon(group.parent)}</span>
+                    <span>{categoryDisplayName(group.parent)}</span>
+                    <span className="picker-collapse-hint">
+                      {expanded ? '收起' : `展开 ${group.leaves.length} 项`}
+                    </span>
+                  </button>
+                ) : (
+                  <span className="picker-heading">
+                    <span aria-hidden="true">{categoryIcon(group.parent)}</span>{' '}
+                    {categoryDisplayName(group.parent)}
+                  </span>
+                )}
+                {expanded && (
+                  <div className="category-grid compact">
+                    {group.leaves.map((leaf) => (
+                      <CategoryTile
+                        key={leaf.id}
+                        row={leaf}
+                        selected={leaf.id === categoryId}
+                        pinned={pins.includes(leaf.id)}
+                        onSelect={() => setCategoryId(leaf.id)}
+                        onTogglePin={() => togglePinned(leaf.id)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            )
+          })}
 
           {leaves.length === 0 && (
             <p className="muted small">

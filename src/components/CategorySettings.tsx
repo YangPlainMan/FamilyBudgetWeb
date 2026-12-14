@@ -5,6 +5,7 @@ import {
   categoryDisplayName,
   categoryIcon,
   isArchivedCategory,
+  isDefaultCollapsedCategory,
   isLegacyParent,
   type CategoryTree
 } from '../lib/categoryTree'
@@ -69,6 +70,8 @@ export default function CategorySettings({
   const [newLeafParent, setNewLeafParent] = useState('')
   const [newEmoji, setNewEmoji] = useState<string>(EMOJI_PRESETS[0])
   const [newColor, setNewColor] = useState<string>(COLOR_PRESETS[0])
+  // Session-only: 其他生活 starts collapsed; expanding does not persist.
+  const [expandedParents, setExpandedParents] = useState<string[]>([])
 
   const tree = useMemo(() => buildCategoryTree(rows), [rows])
 
@@ -287,6 +290,14 @@ export default function CategorySettings({
     )
   }
 
+  const toggleExpanded = (parentId: string) => {
+    setExpandedParents((current) =>
+      current.includes(parentId)
+        ? current.filter((id) => id !== parentId)
+        : [...current, parentId]
+    )
+  }
+
   const move = async (
     row: CategoryRow,
     siblings: CategoryRow[],
@@ -447,6 +458,9 @@ export default function CategorySettings({
                     (row) => !isLegacyParent(row)
                   )
                   const leaves = childrenFor(parent.id, tree)
+                  const collapsible = isDefaultCollapsedCategory(parent)
+                  const expanded =
+                    !collapsible || expandedParents.includes(parent.id)
                   return (
                     <div className="category-parent-block" key={parent.id}>
                       <CategoryRowControls
@@ -477,43 +491,55 @@ export default function CategorySettings({
                           busy={busy !== null}
                         />
                       )}
-                      <div className="category-leaf-list">
-                        {leaves.map((leaf) => (
-                          <div key={leaf.id}>
-                            <CategoryRowControls
-                              row={leaf}
-                              tree={tree}
-                              siblings={leaves}
-                              isParent={false}
-                              busy={busy}
-                              onEdit={() =>
-                                setDraft({
-                                  id: leaf.id,
-                                  displayName: categoryDisplayName(leaf),
-                                  icon: categoryIcon(leaf),
-                                  color: leaf.color || COLOR_PRESETS[0]
-                                })
-                              }
-                              onArchive={() => void toggleArchive(leaf)}
-                              onMove={(direction) =>
-                                void move(leaf, leaves, direction)
-                              }
-                            />
-                            {draft?.id === leaf.id && (
-                              <EditForm
-                                draft={draft}
-                                onChange={setDraft}
-                                onSave={() => void saveDraft()}
-                                onCancel={() => setDraft(null)}
-                                busy={busy !== null}
+                      {collapsible && (
+                        <button
+                          type="button"
+                          className="category-collapse-toggle"
+                          aria-expanded={expanded}
+                          onClick={() => toggleExpanded(parent.id)}
+                        >
+                          {expanded ? '收起二级分类' : `展开 ${leaves.length} 个二级分类`}
+                        </button>
+                      )}
+                      {expanded && (
+                        <div className="category-leaf-list">
+                          {leaves.map((leaf) => (
+                            <div key={leaf.id}>
+                              <CategoryRowControls
+                                row={leaf}
+                                tree={tree}
+                                siblings={leaves}
+                                isParent={false}
+                                busy={busy}
+                                onEdit={() =>
+                                  setDraft({
+                                    id: leaf.id,
+                                    displayName: categoryDisplayName(leaf),
+                                    icon: categoryIcon(leaf),
+                                    color: leaf.color || COLOR_PRESETS[0]
+                                  })
+                                }
+                                onArchive={() => void toggleArchive(leaf)}
+                                onMove={(direction) =>
+                                  void move(leaf, leaves, direction)
+                                }
                               />
-                            )}
-                          </div>
-                        ))}
-                        {leaves.length === 0 && (
-                          <p className="muted small">这个父分类还没有二级分类。</p>
-                        )}
-                      </div>
+                              {draft?.id === leaf.id && (
+                                <EditForm
+                                  draft={draft}
+                                  onChange={setDraft}
+                                  onSave={() => void saveDraft()}
+                                  onCancel={() => setDraft(null)}
+                                  busy={busy !== null}
+                                />
+                              )}
+                            </div>
+                          ))}
+                          {leaves.length === 0 && (
+                            <p className="muted small">这个父分类还没有二级分类。</p>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )
                 })}

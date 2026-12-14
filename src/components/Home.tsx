@@ -13,10 +13,14 @@ import type { MonthData, Household, CategoryRow } from '../lib/data'
 import {
   buildCategoryTree,
   categoryDisplayName,
+  categoryGroupHasData,
   categoryIcon,
   categoryPath,
+  childrenOf,
+  isDefaultCollapsedCategory,
   isLegacyParent
 } from '../lib/categoryTree'
+import { isLegacyInternalName } from '../lib/categoryTemplate'
 import {
   daysBetween,
   money,
@@ -129,45 +133,124 @@ export default function Home({
   // Group leaf budgets under their parent heading. Parent rows are never
   // budgeted; the heading subtotal is derived and read-only.
   const categoryGroups = useMemo<CategoryBudgetGroup[]>(() => {
-    const entries: CategoryBudgetEntry[] = categoryBudgetList(monthData.monthly)
+    const entryFor = (budget: Budget): CategoryBudgetEntry => {
+      const category =
+        (budget.categoryId ? tree.byId.get(budget.categoryId) : null) ??
+        tree.rows.find(
+          (row) => row.name === canonicalId(budget.category ?? '')
+        ) ??
+        null
+      const rollover =
+        monthData.rollovers?.[categoryKey(budget.categoryId, budget.category)]
+      const availableCents = Math.max(
+        0,
+        rollover?.monthlyAvailableCents ?? budget.amountCents
+      )
+      const projectionValue = projectWithSpending(
+        { ...budget, amountCents: availableCents },
+        spending
+      )
+      const ratio =
+        availableCents > 0
+          ? Math.min(1, projectionValue.spentCents / availableCents)
+          : 0
+      return {
+        budget,
+        category,
+        rollover,
+        availableCents,
+        projectionValue,
+        ratio,
+        carryover: rollover?.carryoverCents ?? 0,
+        annualRemaining: rollover?.annualRemainingCents ?? 0
+      }
+    }
+
+    const mappedBudgetEntries: CategoryBudgetEntry[] = categoryBudgetList(
+      monthData.monthly
+    )
       .filter(
         (budget) =>
           Boolean(budget.categoryId || budget.category) && budget.amountCents > 0
       )
-      .map((budget) => {
-        const category =
-          (budget.categoryId ? tree.byId.get(budget.categoryId) : null) ??
-          tree.rows.find(
-            (row) => row.name === canonicalId(budget.category ?? '')
-          ) ??
-          null
-        const rollover =
-          monthData.rollovers?.[
-            categoryKey(budget.categoryId, budget.category)
-          ]
-        const availableCents = Math.max(
-          0,
-          rollover?.monthlyAvailableCents ?? budget.amountCents
+      .map(entryFor)
+    const budgetAmounts = new Map<string, number>()
+    for (const entry of mappedBudgetEntries) {
+      const id = entry.category?.id
+      if (id && entry.budget.amountCents > 0) {
+        budgetAmounts.set(id, entry.budget.amountCents)
+      }
+    }
+
+    // 其他生活 is visible only when categoryGroupHasData says at least one
+    // leaf has a positive budget or non-zero net spend. Budget rows cover the
+    // first case; spend-only rows surface a spent but unbudgeted leaf.
+    const collapsedGroups = tree.roots
+      .filter(
+        (parent) =>
+          parent.kind === 'expense' &&
+          isDefaultCollapsedCategory(parent) &&
+          !isLegacyParent(parent)
+      )
+      .map((parent) => ({
+        parent,
+        leaves: childrenOf(tree, parent.id, { includeArchived: true }).filter(
+          (leaf) =>
+            leaf.kind === 'expense' && !isLegacyInternalName(leaf.name)
         )
-        const projectionValue = projectWithSpending(
-          { ...budget, amountCents: availableCents },
-          spending
+      }))
+      .filter((group) => group.leaves.length > 0)
+    const collapsedParentIds = new Set(
+      collapsedGroups.map((group) => group.parent.id)
+    )
+    const visibleCollapsedParentIds = new Set(
+      collapsedGroups
+        .filter((group) =>
+          categoryGroupHasData(group, {
+            budgetAmounts,
+            netSpend: spending.byCategory
+          })
         )
-        const ratio =
-          availableCents > 0
-            ? Math.min(1, projectionValue.spentCents / availableCents)
-            : 0
-        return {
-          budget,
-          category,
-          rollover,
-          availableCents,
-          projectionValue,
-          ratio,
-          carryover: rollover?.carryoverCents ?? 0,
-          annualRemaining: rollover?.annualRemainingCents ?? 0
-        }
-      })
+        .map((group) => group.parent.id)
+    )
+    const budgetEntries = mappedBudgetEntries.filter((entry) => {
+      const parentId = entry.category?.parent_id
+      return (
+        !parentId ||
+        !collapsedParentIds.has(parentId) ||
+        visibleCollapsedParentIds.has(parentId)
+      )
+    })
+    const budgetedIds = new Set(
+      budgetEntries
+        .map((entry) => entry.category?.id)
+        .filter((id): id is string => Boolean(id))
+    )
+    const spendOnlyEntries: CategoryBudgetEntry[] =
+      period && visibleCollapsedParentIds.size > 0
+        ? tree.leaves
+            .filter(
+              (leaf) =>
+                leaf.kind === 'expense' &&
+                Boolean(leaf.parent_id) &&
+                visibleCollapsedParentIds.has(leaf.parent_id as string) &&
+                !budgetedIds.has(leaf.id) &&
+                !isLegacyInternalName(leaf.name) &&
+                (spending.byCategory.get(leaf.id) ?? 0) !== 0
+            )
+            .map((leaf) =>
+              entryFor({
+                id: `spend:${leaf.id}`,
+                scope: 'monthlyCategory',
+                period,
+                category: leaf.name,
+                categoryId: leaf.id,
+                amountCents: 0
+              })
+            )
+        : []
+
+    const entries = [...budgetEntries, ...spendOnlyEntries]
 
     const groups = new Map<string, CategoryBudgetGroup>()
     for (const entry of entries) {
@@ -211,7 +294,7 @@ export default function Home({
       if (leftOrder !== rightOrder) return leftOrder - rightOrder
       return left.label.localeCompare(right.label, 'zh-CN')
     })
-  }, [monthData.monthly, monthData.rollovers, spending, tree])
+  }, [monthData.monthly, monthData.rollovers, spending, tree, period])
   const daysLeft = useMemo(
     () =>
       period && isCurrent
