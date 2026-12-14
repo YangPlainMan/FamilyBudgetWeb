@@ -13,6 +13,7 @@ import AccountMenu from './components/AccountMenu'
 import FamilyPage from './components/FamilyPage'
 import EditTransaction from './components/EditTransaction'
 import CategoryDetail from './components/CategoryDetail'
+import MonthTransactions from './components/MonthTransactions'
 import {
   compareDates,
   isoDate,
@@ -61,6 +62,16 @@ import {
 } from './lib/cache'
 
 type Screen = 'home' | 'stats' | 'budget' | 'data'
+type DetailType = 'expense' | 'income'
+
+interface DetailState {
+  type: DetailType
+  /** Start date of the budget period shown by the detail page. */
+  anchor: LocalDate
+  data: MonthData | null
+  loading: boolean
+  error: string | null
+}
 
 const roleText = (role: HouseholdRole) => {
   switch (role) {
@@ -102,12 +113,17 @@ export default function App() {
   const [showFamily, setShowFamily] = useState(false)
   const [editing, setEditing] = useState<TransactionRecord | null>(null)
   const [categoryDetail, setCategoryDetail] = useState<Budget | null>(null)
+  const [detail, setDetail] = useState<DetailState | null>(null)
   const [pendingInvite, setPendingInvite] = useState<string | null>(
     inviteFromLocation
   )
   const processedInvite = useRef<string | null>(null)
   const selectedRef = useRef(selected)
   const householdRef = useRef<Household | null>(null)
+  const detailAnchorRef = useRef<LocalDate | null>(null)
+  const detailSeq = useRef(0)
+  const homeSeq = useRef(0)
+  const dataHouseholdRef = useRef<string | null>(null)
   const swRegistration = useRef<ServiceWorkerRegistration | null>(null)
 
   const {
@@ -129,6 +145,14 @@ export default function App() {
   useEffect(() => {
     householdRef.current = household
   }, [household])
+
+  useEffect(() => {
+    // A detail page only ever shows the active household's data. Close it when
+    // the session or household changes so no stale rows can remain on screen.
+    detailSeq.current += 1
+    detailAnchorRef.current = null
+    setDetail(null)
+  }, [session?.user.id, household?.id])
 
   useEffect(() => {
     // Remove access/refresh tokens from the address bar after the confirmation
@@ -234,7 +258,9 @@ export default function App() {
       setRole('member')
       setProfileName('')
       setCategories([])
+      homeSeq.current += 1
       setData(null)
+      dataHouseholdRef.current = null
       setShowFamily(false)
       return
     }
@@ -267,6 +293,7 @@ export default function App() {
         cachedPeriodStart === currentPeriodStart
       ) {
         setData(cached.month.data)
+        dataHouseholdRef.current = cached.bootstrap.household.id
       }
     }
 
@@ -336,25 +363,74 @@ export default function App() {
     async (anchor: LocalDate) => {
       const active = householdRef.current
       if (!active) return
+      // Rapid previous/next taps can resolve out of order. Only the latest
+      // request may update the home month.
+      const seq = ++homeSeq.current
       setLoading(true)
       try {
         // The home screen only needs the monthly snapshot. Loading the annual
         // snapshot here would add two round trips to every app start.
         const next = await loadMonth(active, anchor, { includeAnnual: false })
+        if (seq !== homeSeq.current) return
         if (householdRef.current?.id !== active.id) return
         setData(next)
+        dataHouseholdRef.current = active.id
         setCategories(next.categories)
         setError(null)
         if (session?.user) {
           writeMonthCache(session.user.id, active.id, anchor, next)
         }
       } catch (err) {
+        if (seq !== homeSeq.current) return
         setError(err instanceof Error ? err.message : String(err))
       } finally {
-        setLoading(false)
+        if (seq === homeSeq.current) setLoading(false)
       }
     },
     [session?.user.id]
+  )
+
+  const loadDetailMonth = useCallback(
+    async (anchor: LocalDate, options: { silent?: boolean } = {}) => {
+      const active = householdRef.current
+      if (!active) return
+      // Detail navigation is independent from Home. Guard each request so only
+      // the last requested month can land on screen.
+      detailAnchorRef.current = anchor
+      const seq = ++detailSeq.current
+      setDetail((current) => {
+        if (!current) return current
+        if (options.silent) {
+          // Keep the current rows while the label is unchanged.
+          return { ...current, anchor, error: null }
+        }
+        return { ...current, anchor, data: null, loading: true, error: null }
+      })
+      try {
+        // Deliberately no writeMonthCache: the detail page must not overwrite
+        // the single-month cache Home relies on.
+        const next = await loadMonth(active, anchor, { includeAnnual: false })
+        if (seq !== detailSeq.current) return
+        if (householdRef.current?.id !== active.id) return
+        setDetail((current) =>
+          current
+            ? { ...current, anchor, data: next, loading: false, error: null }
+            : current
+        )
+      } catch (err) {
+        if (seq !== detailSeq.current) return
+        setDetail((current) =>
+          current
+            ? {
+                ...current,
+                loading: false,
+                error: err instanceof Error ? err.message : String(err)
+              }
+            : current
+        )
+      }
+    },
+    []
   )
 
   useEffect(() => {
@@ -370,6 +446,12 @@ export default function App() {
       window.clearTimeout(timer)
       timer = window.setTimeout(() => {
         void refresh(selectedRef.current)
+        const detailAnchor = detailAnchorRef.current
+        if (detailAnchor) {
+          // Silent refresh: keep rows visible while the month label is
+          // unchanged, and let the request sequence ignore stale responses.
+          void loadDetailMonth(detailAnchor, { silent: true })
+        }
         void refreshMembers()
       }, 450)
     }
@@ -432,7 +514,7 @@ export default function App() {
       window.clearTimeout(timer)
       void supabase.removeChannel(channel)
     }
-  }, [household?.id, refresh, refreshMembers, refreshHousehold])
+  }, [household?.id, refresh, refreshMembers, refreshHousehold, loadDetailMonth])
 
   // Opening an invite link joins after login and switches to that household.
   useEffect(() => {
@@ -484,6 +566,64 @@ export default function App() {
     if (compareDates(next.start, currentPeriod.start) <= 0) {
       setSelected(next.start)
     }
+  }
+
+  const openDetail = (type: DetailType) => {
+    const anchor = viewPeriod.start
+    const loadedStart = data?.monthly?.period.start ?? null
+    // Reuse the exact MonthData Home already shows (same household and period)
+    // without another request.
+    const reuse = Boolean(
+      data &&
+        dataHouseholdRef.current === household?.id &&
+        loadedStart &&
+        sameDate(loadedStart, anchor)
+    )
+    detailAnchorRef.current = anchor
+    detailSeq.current += 1
+    setDetail({
+      type,
+      anchor,
+      data: reuse ? data : null,
+      loading: !reuse,
+      error: null
+    })
+    if (!reuse) void loadDetailMonth(anchor)
+  }
+
+  const closeDetail = () => {
+    detailSeq.current += 1
+    detailAnchorRef.current = null
+    setDetail(null)
+  }
+
+  const goDetailPrev = () => {
+    const anchor = detailAnchorRef.current
+    if (!anchor) return
+    const previous = previousMonthlyPeriod(
+      monthlyPeriod(anchor, settings),
+      settings
+    )
+    void loadDetailMonth(previous.start)
+  }
+
+  const goDetailNext = () => {
+    const anchor = detailAnchorRef.current
+    if (!anchor) return
+    if (compareDates(anchor, currentPeriod.start) >= 0) return
+    const next = nextMonthlyPeriod(
+      monthlyPeriod(anchor, settings),
+      settings
+    )
+    if (compareDates(next.start, currentPeriod.start) <= 0) {
+      void loadDetailMonth(next.start)
+    }
+  }
+
+  const retryDetail = () => {
+    const anchor = detailAnchorRef.current
+    if (!anchor) return
+    void loadDetailMonth(anchor)
   }
 
   const email = session?.user.email ?? '未登录'
@@ -540,6 +680,10 @@ export default function App() {
       occurredAt
     })
     await refresh(selected)
+    const detailAnchor = detailAnchorRef.current
+    if (detailAnchor) {
+      await loadDetailMonth(detailAnchor, { silent: true })
+    }
     setEditing(null)
   }
 
@@ -548,6 +692,10 @@ export default function App() {
     if (!current) return
     await deleteTransaction(current.id)
     await refresh(selected)
+    const detailAnchor = detailAnchorRef.current
+    if (detailAnchor) {
+      await loadDetailMonth(detailAnchor, { silent: true })
+    }
     setEditing(null)
   }
 
@@ -563,13 +711,21 @@ export default function App() {
     if (!session?.user) return
     const result = await ensureHousehold(session.user.id)
     applyHousehold(result)
+    const seq = ++homeSeq.current
     setScreen('home')
-    const next = await loadMonth(result.household, todayLocal(), {
-      includeAnnual: false
-    })
-    setData(next)
-    if (session?.user) {
-      writeMonthCache(session.user.id, result.household.id, todayLocal(), next)
+    setLoading(true)
+    try {
+      const next = await loadMonth(result.household, todayLocal(), {
+        includeAnnual: false
+      })
+      if (seq !== homeSeq.current) return
+      setData(next)
+      dataHouseholdRef.current = result.household.id
+      if (session?.user) {
+        writeMonthCache(session.user.id, result.household.id, todayLocal(), next)
+      }
+    } finally {
+      if (seq === homeSeq.current) setLoading(false)
     }
   }
 
@@ -619,8 +775,13 @@ export default function App() {
     setShowFamily(false)
     setShowAdd(false)
     setCategoryDetail(null)
+    detailSeq.current += 1
+    detailAnchorRef.current = null
+    setDetail(null)
     setEditing(null)
+    homeSeq.current += 1
     setData(null)
+    dataHouseholdRef.current = null
   }
 
   if (!ready) {
@@ -696,6 +857,7 @@ export default function App() {
         onAdd={() => setShowAdd(true)}
         onOpenBudget={openBudget}
         onOpenStats={() => setScreen('stats')}
+        onOpenDetail={openDetail}
         onOpenAccount={() => setShowAccount(true)}
       />
 
@@ -751,6 +913,24 @@ export default function App() {
           canEditTransaction={canEditTransaction}
           onEditTransaction={setEditing}
           onClose={() => setCategoryDetail(null)}
+        />
+      )}
+
+      {detail && (
+        <MonthTransactions
+          type={detail.type}
+          anchor={detail.anchor}
+          data={detail.data}
+          loading={detail.loading}
+          error={detail.error}
+          memberNames={memberNames}
+          canGoNext={compareDates(detail.anchor, currentPeriod.start) < 0}
+          canEditTransaction={canEditTransaction}
+          onEditTransaction={setEditing}
+          onPrev={goDetailPrev}
+          onNext={goDetailNext}
+          onRetry={retryDetail}
+          onClose={closeDetail}
         />
       )}
 

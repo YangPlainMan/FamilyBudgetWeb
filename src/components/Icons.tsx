@@ -20,12 +20,6 @@ export const PlusIcon = ({ size = 24, className }: IconProps) => (
   </svg>
 )
 
-export const ChartIcon = ({ size = 22, className }: IconProps) => (
-  <svg {...base(size)} className={className}>
-    <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
-  </svg>
-)
-
 export const CloseIcon = ({ size = 22, className }: IconProps) => (
   <svg {...base(size)} className={className}>
     <path d="M6 6l12 12M18 6L6 18" />

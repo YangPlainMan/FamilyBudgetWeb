@@ -382,11 +382,21 @@ p {
 
 .budget-card {
   width: 100%;
-  border: 0;
   border-radius: var(--radius);
   padding: 20px;
   background: var(--card);
   box-shadow: var(--shadow);
+  display: grid;
+  gap: 6px;
+}
+
+.budget-card-main {
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   text-align: left;
   display: grid;
   gap: 10px;
@@ -459,6 +469,22 @@ p {
   text-align: right;
 }
 
+button.budget-edit-hint {
+  width: auto;
+  min-height: 44px;
+  border: 0;
+  padding: 0 2px;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  color: var(--faint);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  justify-self: end;
+}
+
 .budget-empty {
   display: grid;
   gap: 8px;
@@ -473,13 +499,31 @@ p {
 }
 
 .summary-card {
+  width: 100%;
+  min-height: 44px;
   background: var(--card);
+  border: 0;
   border-radius: var(--radius);
   padding: 18px;
   box-shadow: var(--shadow);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
   display: grid;
   justify-items: center;
   gap: 4px;
+}
+
+.summary-card:active {
+  opacity: 0.7;
+}
+
+.budget-card-main:focus-visible,
+button.budget-edit-hint:focus-visible,
+.summary-card:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: 3px;
+  border-radius: 10px;
 }
 
 .summary-amount {
@@ -491,6 +535,106 @@ p {
 .summary-label {
   color: var(--muted);
   font-size: 13px;
+}
+
+/* ---------- month transaction detail ---------- */
+
+.tx-detail {
+  /* Let the page scroll vertically while the swipe handlers own horizontal
+     gestures, so long lists never produce a horizontal scrollbar. */
+  touch-action: pan-y pinch-zoom;
+  overscroll-behavior-x: contain;
+}
+
+.tx-detail-month {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tx-detail .round-button,
+.tx-detail .icon-button {
+  width: 44px;
+  height: 44px;
+}
+
+.tx-detail-month-label {
+  text-align: center;
+  font-size: 17px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tx-detail-total-card {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+
+.tx-detail-total-label {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.tx-detail-total-amount {
+  font-size: 26px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tx-detail-state {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 48px 0;
+  color: var(--muted);
+  text-align: center;
+}
+
+.tx-detail-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+}
+
+.tx-detail .records {
+  margin-top: 0;
+}
+
+.tx-detail .records .day-group:first-child {
+  margin-top: 0;
+}
+
+.tx-detail .transaction-main {
+  min-width: 0;
+}
+
+.tx-detail .transaction-main > span:first-child {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+@media (max-width: 420px) {
+  .tx-detail-month-label {
+    font-size: 16px;
+  }
+
+  .tx-detail-total-amount {
+    font-size: 22px;
+  }
 }
 
 /* ---------- category budget ---------- */

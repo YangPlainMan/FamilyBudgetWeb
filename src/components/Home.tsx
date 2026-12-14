@@ -27,7 +27,7 @@ import {
   groupTransactionsByDay,
   transactionTimeLabel
 } from '../lib/transactions'
-import { ChartIcon, ChevronLeft, ChevronRight, PlusIcon } from './Icons'
+import { ChevronLeft, ChevronRight, PlusIcon } from './Icons'
 
 interface HomeProps {
   household: Household
@@ -47,6 +47,7 @@ interface HomeProps {
   onAdd: () => void
   onOpenBudget: () => void
   onOpenStats: () => void
+  onOpenDetail: (type: 'expense' | 'income') => void
   onOpenAccount: () => void
 }
 
@@ -73,6 +74,7 @@ export default function Home({
   onAdd,
   onOpenBudget,
   onOpenStats,
+  onOpenDetail,
   onOpenAccount
 }: HomeProps) {
   const period = monthData.monthly?.period
@@ -111,9 +113,6 @@ export default function Home({
         <button className="avatar" onClick={onOpenAccount} aria-label="账户">
           {avatarInitial}
         </button>
-        <button className="icon-button" onClick={onOpenStats} aria-label="明细">
-          <ChartIcon />
-        </button>
       </header>
 
       <div className="month-header">
@@ -141,69 +140,89 @@ export default function Home({
         </button>
       </div>
 
-      <button className="budget-card" onClick={onOpenBudget}>
-        {projection ? (
-          <>
-            <div className="budget-top">
-              <span className="card-label">剩余</span>
-              <span
-                className={`budget-remaining ${
-                  projection.status === 'overspent' ? 'negative' : ''
-                }`}
-              >
-                ¥{money(projection.remainingCents)}
+      <div className="budget-card">
+        <button
+          type="button"
+          className="budget-card-main"
+          onClick={onOpenStats}
+          aria-label="查看分类统计"
+        >
+          {projection ? (
+            <>
+              <div className="budget-top">
+                <span className="card-label">剩余</span>
+                <span
+                  className={`budget-remaining ${
+                    projection.status === 'overspent' ? 'negative' : ''
+                  }`}
+                >
+                  ¥{money(projection.remainingCents)}
+                </span>
+              </div>
+              <div className="progress-track">
+                <div
+                  className={`progress-fill status-${projection.status}`}
+                  style={{ width: `${projection.availableRatio * 100}%` }}
+                />
+              </div>
+              <div className="budget-meta">
+                <span>预算 ¥{money(projection.budget.amountCents)}</span>
+                <span>已花 ¥{money(projection.spentCents)}</span>
+              </div>
+              {isCurrent && (
+                <div className="budget-meta">
+                  <span>日均可用 ¥{money(dailyAvailable)}</span>
+                  <span>还剩 {daysLeft} 天</span>
+                </div>
+              )}
+              {projection.overspentCents > 0 && (
+                <div className="budget-over">
+                  已超支 ¥{money(projection.overspentCents)}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="budget-empty">
+              <span>
+                {isCurrent ? '还没有设置月度预算' : '该月没有预算记录'}
               </span>
             </div>
-            <div className="progress-track">
-              <div
-                className={`progress-fill status-${projection.status}`}
-                style={{ width: `${projection.availableRatio * 100}%` }}
-              />
-            </div>
-            <div className="budget-meta">
-              <span>预算 ¥{money(projection.budget.amountCents)}</span>
-              <span>已花 ¥{money(projection.spentCents)}</span>
-            </div>
-            {isCurrent && (
-              <div className="budget-meta">
-                <span>日均可用 ¥{money(dailyAvailable)}</span>
-                <span>还剩 {daysLeft} 天</span>
-              </div>
-            )}
-            {projection.overspentCents > 0 && (
-              <div className="budget-over">
-                已超支 ¥{money(projection.overspentCents)}
-              </div>
-            )}
-            <div className="budget-edit-hint">
-              {canManageBudgets ? '修改预算 ›' : '仅所有者/管理员可修改预算'}
-            </div>
-          </>
+          )}
+        </button>
+        {canManageBudgets ? (
+          <button
+            type="button"
+            className="budget-edit-hint"
+            onClick={onOpenBudget}
+          >
+            {projection ? '修改预算 ›' : '点按设置预算 ›'}
+          </button>
         ) : (
-          <div className="budget-empty">
-            <span>
-              {isCurrent ? '还没有设置月度预算' : '该月没有预算记录'}
-            </span>
-            <span className="budget-edit-hint">
-              {canManageBudgets
-                ? '点按设置预算 ›'
-                : '仅所有者/管理员可修改预算'}
-            </span>
-          </div>
+          <span className="budget-edit-hint">仅所有者/管理员可修改预算</span>
         )}
-      </button>
+      </div>
 
       <div className="summary-grid">
-        <div className="summary-card">
+        <button
+          type="button"
+          className="summary-card"
+          aria-label="查看支出明细"
+          onClick={() => onOpenDetail('expense')}
+        >
           <span className="summary-amount expense">
             ¥{money(expenseCents)}
           </span>
           <span className="summary-label">支出</span>
-        </div>
-        <div className="summary-card">
+        </button>
+        <button
+          type="button"
+          className="summary-card"
+          aria-label="查看收入明细"
+          onClick={() => onOpenDetail('income')}
+        >
           <span className="summary-amount income">¥{money(incomeCents)}</span>
           <span className="summary-label">收入</span>
-        </div>
+        </button>
       </div>
 
       {categories.length > 0 && (

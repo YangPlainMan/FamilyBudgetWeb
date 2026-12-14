@@ -1,0 +1,257 @@
+import { useMemo, useRef, type TouchEvent } from 'react'
+import { displayName, emojiFor } from '../lib/categories'
+import type { TransactionRecord } from '../lib/budget'
+import type { MonthData } from '../lib/data'
+import {
+  money,
+  monthTitle,
+  shortDateLabel,
+  weekdayLabel,
+  type LocalDate
+} from '../lib/date'
+import {
+  groupTransactionsByDay,
+  transactionTimeLabel
+} from '../lib/transactions'
+import { ChevronLeft, ChevronRight, CloseIcon } from './Icons'
+
+type DetailType = 'expense' | 'income'
+
+interface MonthTransactionsProps {
+  type: DetailType
+  anchor: LocalDate
+  data: MonthData | null
+  loading: boolean
+  error: string | null
+  memberNames: Record<string, string>
+  canGoNext: boolean
+  canEditTransaction: (transaction: TransactionRecord) => boolean
+  onEditTransaction: (transaction: TransactionRecord) => void
+  onPrev: () => void
+  onNext: () => void
+  onRetry: () => void
+  onClose: () => void
+}
+
+export default function MonthTransactions({
+  type,
+  anchor,
+  data,
+  loading,
+  error,
+  memberNames,
+  canGoNext,
+  canEditTransaction,
+  onEditTransaction,
+  onPrev,
+  onNext,
+  onRetry,
+  onClose
+}: MonthTransactionsProps) {
+  const isExpense = type === 'expense'
+  const items = useMemo(
+    () =>
+      (data?.transactions ?? []).filter(
+        (transaction) => transaction.type === type
+      ),
+    [data, type]
+  )
+  const total = items.reduce(
+    (sum, transaction) => sum + transaction.amountCents,
+    0
+  )
+  const groups = useMemo(() => groupTransactionsByDay(items), [items])
+  const touchStart = useRef<{ x: number; y: number } | null>(null)
+
+  const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
+    if (event.touches.length !== 1) {
+      touchStart.current = null
+      return
+    }
+    touchStart.current = {
+      x: event.touches[0].clientX,
+      y: event.touches[0].clientY
+    }
+  }
+
+  const handleTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
+    const start = touchStart.current
+    touchStart.current = null
+    if (!start || event.changedTouches.length !== 1) return
+
+    const dx = event.changedTouches[0].clientX - start.x
+    const dy = event.changedTouches[0].clientY - start.y
+    // Ignore mostly-vertical and short gestures so page scrolling keeps working.
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.4) return
+
+    if (dx > 0) {
+      onPrev()
+    } else {
+      onNext()
+    }
+  }
+
+  return (
+    <div
+      className="modal-page tx-detail"
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+    >
+      <div className="modal-header">
+        <span className="modal-title">
+          {isExpense ? '支出明细' : '收入明细'}
+        </span>
+        <button type="button" className="icon-button" onClick={onClose} aria-label="关闭">
+          <CloseIcon />
+        </button>
+      </div>
+
+      <div className="modal-body">
+        <div className="tx-detail-month">
+          <button
+            type="button"
+            className="round-button"
+            onClick={onPrev}
+            aria-label="上个月"
+          >
+            <ChevronLeft />
+          </button>
+          <span className="tx-detail-month-label">{monthTitle(anchor)}</span>
+          <button
+            type="button"
+            className="round-button"
+            onClick={onNext}
+            disabled={!canGoNext}
+            aria-label="下个月"
+          >
+            <ChevronRight />
+          </button>
+        </div>
+
+        {error && (
+          <div className="alert error tx-detail-error" role="alert">
+            <span>{error}</span>
+            <button type="button" className="text-button accent" onClick={onRetry}>
+              重试
+            </button>
+          </div>
+        )}
+
+        {loading ? (
+          <p className="tx-detail-state" role="status">
+            正在加载…
+          </p>
+        ) : data ? (
+          <>
+            <div className="tx-detail-total-card">
+              <span className="tx-detail-total-label">
+                {isExpense ? '支出合计' : '收入合计'}
+              </span>
+              <strong
+                className={`tx-detail-total-amount ${
+                  isExpense ? 'expense' : 'income'
+                }`}
+              >
+                ¥{money(total)}
+              </strong>
+            </div>
+
+            {groups.length === 0 ? (
+              <p className="muted empty-state">
+                {isExpense
+                  ? '这个月还没有支出记录'
+                  : '这个月还没有收入记录'}
+              </p>
+            ) : (
+              <section className="records detail-records">
+                {groups.map((group) => {
+                  const dayTotal = group.items.reduce(
+                    (sum, transaction) => sum + transaction.amountCents,
+                    0
+                  )
+                  return (
+                    <div className="day-group" key={group.key}>
+                      <div className="day-header">
+                        <span>
+                          {shortDateLabel(group.date)}{' '}
+                          {weekdayLabel(group.date)}
+                        </span>
+                        <span className="day-totals">
+                          <span className={isExpense ? 'expense' : 'income'}>
+                            合计 ¥{money(dayTotal)}
+                          </span>
+                        </span>
+                      </div>
+                      <div className="day-card">
+                        {group.items.map((transaction) => {
+                          const recorder = transaction.createdBy
+                            ? memberNames[transaction.createdBy]
+                            : ''
+                          const editable = canEditTransaction(transaction)
+                          const content = (
+                            <>
+                              <span className="emoji-bubble">
+                                {emojiFor(transaction.category)}
+                              </span>
+                              <div className="transaction-main">
+                                <span>
+                                  {transaction.note ||
+                                    displayName(transaction.category)}
+                                </span>
+                                <span className="muted small">
+                                  {transactionTimeLabel(
+                                    transaction.occurredAt
+                                  )}
+                                  {recorder ? ` · ${recorder}` : ''}
+                                </span>
+                              </div>
+                              <span
+                                className={`transaction-amount ${
+                                  isExpense ? '' : 'income'
+                                }`}
+                              >
+                                {isExpense ? '-' : '+'}¥
+                                {money(transaction.amountCents)}
+                              </span>
+                              {editable && (
+                                <span className="row-chevron">›</span>
+                              )}
+                            </>
+                          )
+
+                          return editable ? (
+                            <button
+                              type="button"
+                              className="transaction-row editable"
+                              key={transaction.id}
+                              onClick={() => onEditTransaction(transaction)}
+                            >
+                              {content}
+                            </button>
+                          ) : (
+                            <div
+                              className="transaction-row"
+                              key={transaction.id}
+                            >
+                              {content}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )
+                })}
+              </section>
+            )}
+          </>
+        ) : (
+          !error && (
+            <p className="tx-detail-state" role="status">
+              正在加载…
+            </p>
+          )
+        )}
+      </div>
+    </div>
+  )
+}
