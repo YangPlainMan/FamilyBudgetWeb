@@ -86,7 +86,9 @@ export default function TransactionForm({
   )
   const [note, setNote] = useState(initial?.note ?? '')
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>(() =>
-    (initial?.tags ?? []).map((tag) => tag.id)
+    initial?.type === 'income'
+      ? []
+      : (initial?.tags ?? []).map((tag) => tag.id)
   )
   const [dateValue, setDateValue] = useState(
     isoDate(initial?.occurredOn ?? todayLocal())
@@ -188,6 +190,12 @@ export default function TransactionForm({
 
   const changeType = (next: TransactionType) => {
     setType(next)
+    if (next === 'income') {
+      // Tags only apply to the expense side; clear any expense selections
+      // when switching to 收入.
+      setSelectedTagIds([])
+      setError(null)
+    }
     const nextKind = kindForType(next)
     const row = tree.byId.get(categoryId)
     const preserveLegacy = Boolean(
@@ -258,7 +266,7 @@ export default function TransactionForm({
         categoryId,
         note: note.trim(),
         occurredOn,
-        tagIds: selectedTagIds
+        tagIds: type === 'income' ? [] : selectedTagIds
       })
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -318,6 +326,7 @@ export default function TransactionForm({
             <p className="picker-selected muted">请选择分类</p>
           )}
 
+          {type !== 'income' && (
           <section className="picker-section tag-picker-section">
             <span className="picker-heading">
               标签（已选 {selectedTagIds.length}/{MAX_TAGS_PER_TRANSACTION}）
@@ -385,6 +394,7 @@ export default function TransactionForm({
                 : `最多选择 ${MAX_TAGS_PER_TRANSACTION} 个标签；归档标签保留在已选列表中但不能新选`}
             </p>
           </section>
+          )}
 
           {pinnedLeaves.length > 0 && (
             <section className="picker-section">

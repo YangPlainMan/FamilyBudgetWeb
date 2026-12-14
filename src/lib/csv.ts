@@ -60,7 +60,8 @@ export const transactionsToExternalCsv = (
   transactions: CsvExportTransaction[]
 ): string => {
   const hasTagsColumn = transactions.some(
-    (transaction) => (transaction.tags?.length ?? 0) > 0
+    (transaction) =>
+      transaction.type !== 'income' && (transaction.tags?.length ?? 0) > 0
   )
   const lines = [
     [
@@ -103,7 +104,11 @@ export const transactionsToExternalCsv = (
       transaction.note ?? ''
     ]
     if (hasTagsColumn) {
-      fields.push(serializeTagNameList(transaction.tags))
+      fields.push(
+        serializeTagNameList(
+          transaction.type === 'income' ? [] : transaction.tags
+        )
+      )
     }
     lines.push(fields.map(csvField).join(','))
   }

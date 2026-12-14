@@ -76,7 +76,10 @@ export default function MonthTransactions({
       ),
     [data, isExpense]
   )
-  const filterTags = useMemo(() => collectTagsInTransactions(items), [items])
+  const filterTags = useMemo(
+    () => (isExpense ? collectTagsInTransactions(items) : []),
+    [items, isExpense]
+  )
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
 
   useEffect(() => {
@@ -332,7 +335,9 @@ export default function MonthTransactions({
                                   )}
                                   {recorder ? ` · ${recorder}` : ''}
                                 </span>
-                                <TagChips tags={transaction.tags ?? []} />
+                                {isExpense && (
+                                  <TagChips tags={transaction.tags ?? []} />
+                                )}
                               </div>
                               <span
                                 className={`transaction-amount ${

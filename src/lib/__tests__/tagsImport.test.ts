@@ -606,4 +606,29 @@ describe('JSON tag export round-trip', () => {
     expect(state.tables.tags.map((tag) => tag.name)).toEqual(['社交', '旅行'])
     expect(state.tables.transaction_tags).toHaveLength(2)
   })
+
+  it('ignores tags on income transactions during import', async () => {
+    resetState({ ...baseTables('owner'), tags: [] })
+    const income = {
+      ...transaction('tx-income', ['旅游']),
+      type: 'income',
+      category: '工资'
+    }
+    const expense = transaction('tx-expense', ['旅游'])
+    const archive: ArchiveJson = {
+      schemaVersion: 1,
+      exportedAt: '2026-12-15T00:00:00Z',
+      plans: [],
+      periods: [],
+      tags: [{ name: '旅游', emoji: '✈️', color: '#C9D8F0' }],
+      transactions: [income, expense]
+    }
+
+    const result = await importArchive('h1', 'user-owner', archive)
+
+    expect(result.transactions).toBe(2)
+    const links = state.tables.transaction_tags ?? []
+    expect(links).toHaveLength(1)
+    expect(links[0].transaction_id).toBe('tx-expense')
+  })
 })

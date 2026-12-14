@@ -611,11 +611,13 @@ export default function Home({
                               ? ` · ${memberNames[transaction.createdBy]}`
                               : ''}
                           </span>
-                          <TagChips
-                            tags={transaction.tags ?? []}
-                            limit={2}
-                            compact
-                          />
+                          {transaction.type !== 'income' && (
+                            <TagChips
+                              tags={transaction.tags ?? []}
+                              limit={2}
+                              compact
+                            />
+                          )}
                         </div>
                         <span
                           className={`transaction-amount ${

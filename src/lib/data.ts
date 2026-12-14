@@ -1653,9 +1653,12 @@ export const exportArchive = async (householdId: string): Promise<ArchiveJson> =
       }
     }),
     transactions: transactionRows.map((row) => {
-      const tagNames = sortTagsForDisplay(
-        tagsForIds(tags, tagIdsByTransaction.get(row.id) ?? [])
-      ).map((tag) => tag.name)
+      const tagNames =
+        row.type === 'income'
+          ? []
+          : sortTagsForDisplay(
+              tagsForIds(tags, tagIdsByTransaction.get(row.id) ?? [])
+            ).map((tag) => tag.name)
       return {
         id: row.id,
         occurredAt: isoDateTime(new Date(row.occurred_at)),
@@ -1753,7 +1756,7 @@ export const importArchive = async (
       seenArchiveTransactionIds.add(id)
       canonicalTransactions.push(transaction)
     }
-    if (Array.isArray(transaction?.tags)) {
+    if (transaction?.type !== 'income' && Array.isArray(transaction?.tags)) {
       const names = archiveTagNamesByTransactionId.get(id) ?? []
       names.push(...transaction.tags)
       archiveTagNamesByTransactionId.set(id, names)
@@ -1916,6 +1919,7 @@ export const importArchive = async (
       }
     }
     for (const transaction of archiveTransactions) {
+      if (transaction?.type === 'income') continue
       if (!Array.isArray(transaction?.tags)) continue
       for (const raw of transaction.tags) encounter(raw)
     }
@@ -1981,6 +1985,7 @@ export const importArchive = async (
     }
 
     for (const transaction of canonicalTransactions) {
+      if (transaction.type === 'income') continue
       const transactionId = archiveTransactionId(transaction)
       const rawNames =
         archiveTagNamesByTransactionId.get(transactionId) ?? []

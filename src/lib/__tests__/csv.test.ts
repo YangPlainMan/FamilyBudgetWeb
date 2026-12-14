@@ -250,6 +250,42 @@ describe('CSV refund/transfer convention', () => {
     expect(withoutTags.tags).toBeUndefined()
   })
 
+  it('does not export Tags for income transactions', () => {
+    const csv = transactionsToExternalCsv([
+      {
+        occurredAt: '2026-12-01T08:00:00Z',
+        occurredOn: date(2026, 12, 1),
+        type: 'income',
+        amountCents: 500000,
+        category: 'Salary',
+        note: '工资',
+        tags: ['旅游']
+      },
+      {
+        occurredAt: '2026-12-02T08:00:00Z',
+        occurredOn: date(2026, 12, 2),
+        type: 'expense',
+        amountCents: 2000,
+        category: 'Dining',
+        note: '午餐',
+        tags: ['旅游']
+      }
+    ])
+    const rows = parseCSV(csv)
+    expect(rows[0]).toEqual([
+      'Date',
+      'Income Or Expenditure',
+      'Amount',
+      'Type',
+      'Remarks',
+      'Tags'
+    ])
+    const incomeRow = rows.find((row) => row[1] === 'Income')
+    const expenseRow = rows.find((row) => row[1] === 'Expenditure')
+    expect(incomeRow?.[5]).toBe('')
+    expect(expenseRow?.[5]).toBe('旅游')
+  })
+
   it('reads optional Tags from external CSV without corrupting untagged rows', async () => {
     const text =
       'Date,Income Or Expenditure,Amount,Type,Remarks,Tags\r\n' +
