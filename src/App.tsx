@@ -10,7 +10,7 @@ import {
 import type { Session } from '@supabase/supabase-js'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { supabase } from './lib/supabase'
-import { canonicalId } from './lib/categories'
+import { clearUserPins } from './lib/categoryPins'
 import Login from './components/Login'
 import Home from './components/Home'
 import AddTransaction from './components/AddTransaction'
@@ -36,6 +36,7 @@ import {
   ensureHousehold,
   ensureProfile,
   extractInviteToken,
+  loadCategories,
   loadMembers,
   loadMemberships,
   loadMonth,
@@ -49,6 +50,7 @@ import {
   type MonthData
 } from './lib/data'
 import {
+  categoryKey,
   defaultSettings,
   monthlyPeriod,
   nextMonthlyPeriod,
@@ -71,8 +73,9 @@ const Stats = lazy(() => import('./components/Stats'))
 const BudgetSettings = lazy(() => import('./components/BudgetSettings'))
 const DataPage = lazy(() => import('./components/DataPage'))
 const FamilyPage = lazy(() => import('./components/FamilyPage'))
+const CategorySettings = lazy(() => import('./components/CategorySettings'))
 
-type Screen = 'home' | 'stats' | 'budget' | 'data'
+type Screen = 'home' | 'stats' | 'budget' | 'data' | 'categories'
 type DetailType = 'expense' | 'income'
 
 interface DetailState {
@@ -347,6 +350,11 @@ export default function App() {
       ) {
         setData(cached.month.data)
         dataHouseholdRef.current = cached.bootstrap.household.id
+        // The month cache is written after category edits and may be newer than
+        // the bootstrap cache; prefer it so the offline picker shows the tree.
+        if (cached.month.data.categories?.length) {
+          setCategories(cached.month.data.categories)
+        }
       }
     }
 
@@ -557,6 +565,16 @@ export default function App() {
         {
           event: '*',
           schema: 'public',
+          table: 'categories',
+          filter: `household_id=eq.${household.id}`
+        },
+        schedule
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
           table: 'household_members',
           filter: `household_id=eq.${household.id}`
         },
@@ -722,7 +740,7 @@ export default function App() {
 
   const handleAdd = async (input: TransactionInput) => {
     if (!household || !session?.user) throw new Error('请先登录')
-    await addTransaction(household, session.user.id, input)
+    await addTransaction(household, session.user.id, input, categories)
     setShowAdd(false)
     if (!isCurrent) {
       const today = todayLocal()
@@ -746,10 +764,13 @@ export default function App() {
         ? isoDateTime(new Date())
         : isoDateTime(new Date(`${isoDate(input.occurredOn)}T12:00:00`))
 
-    await updateTransaction(household.id, current.id, {
-      ...input,
-      occurredAt
-    })
+    await updateTransaction(
+      household.id,
+      current.id,
+      { ...input, occurredAt },
+      categories,
+      current.categoryId
+    )
     await refresh(selected)
     const detailAnchor = detailAnchorRef.current
     if (detailAnchor) {
@@ -807,6 +828,11 @@ export default function App() {
     await refresh(today)
   }
 
+  const handleCategoriesChanged = async () => {
+    if (!household) return
+    await refresh(selectedRef.current)
+  }
+
   const switchHousehold = async (householdId: string) => {
     if (!session?.user) return
     localStorage.setItem(activeHouseholdKey, householdId)
@@ -841,7 +867,12 @@ export default function App() {
   }
 
   const signOut = async () => {
-    if (session?.user) clearUserCache(session.user.id)
+    if (session?.user) {
+      clearUserCache(session.user.id)
+      // Pins are device-local; an explicit sign-out must not leak them to the
+      // next account on this device.
+      clearUserPins(session.user.id)
+    }
     // Do not let the next account inherit this session's invite or household
     // selection. This only removes local keys; cloud data is untouched.
     clearSessionLocalState(false)
@@ -943,6 +974,7 @@ export default function App() {
         <Suspense fallback={pageFallback}>
           <Stats
             transactions={data.transactions}
+            categories={data.categories}
             title={
               isCurrent
                 ? '本月分类统计'
@@ -976,9 +1008,23 @@ export default function App() {
         </Suspense>
       )}
 
+      {screen === 'categories' && (
+        <Suspense fallback={pageFallback}>
+          <CategorySettings
+            household={household}
+            role={role}
+            categories={categories}
+            onClose={() => setScreen('home')}
+            onChanged={handleCategoriesChanged}
+          />
+        </Suspense>
+      )}
+
       {showAdd && (
         <AddTransaction
           categories={categories}
+          userId={session.user.id}
+          householdId={household.id}
           onSave={handleAdd}
           onClose={() => setShowAdd(false)}
         />
@@ -988,10 +1034,11 @@ export default function App() {
         <CategoryDetail
           budget={categoryDetail}
           transactions={data.transactions}
+          categories={data.categories}
           memberNames={memberNames}
           rollover={
             data.rollovers?.[
-              canonicalId(categoryDetail.category ?? '')
+              categoryKey(categoryDetail.categoryId, categoryDetail.category)
             ] ?? null
           }
           canEditTransaction={canEditTransaction}
@@ -1022,6 +1069,8 @@ export default function App() {
         <EditTransaction
           transaction={editing}
           categories={categories}
+          userId={session.user.id}
+          householdId={household.id}
           onSave={saveEditing}
           onDelete={deleteEditing}
           onClose={() => setEditing(null)}
@@ -1050,6 +1099,14 @@ export default function App() {
           onOpenData={() => {
             setShowAccount(false)
             setScreen('data')
+          }}
+          onOpenCategories={() => {
+            setShowAccount(false)
+            if (!isAdmin) {
+              setError('只有所有者/管理员可以管理分类')
+              return
+            }
+            setScreen('categories')
           }}
           onCheckUpdate={checkForUpdates}
           onForceRefresh={forceRefresh}

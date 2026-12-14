@@ -1,25 +1,21 @@
 import { useState } from 'react'
-import {
-  displayName,
-  emojiFor,
-  canonicalId
-} from '../lib/categories'
-import { money } from '../lib/date'
+import { displayName, emojiFor } from '../lib/categories'
+import { money, moneyWithSign } from '../lib/date'
 
-export interface SpendingItem {
-  name: string
+export interface SpendingChild {
+  categoryId?: string
+  label: string
   cents: number
 }
 
-const paletteOrder = [
-  'Housing',
-  'Dining',
-  'Daily Use',
-  'Traffic',
-  'Clothing',
-  'Snack',
-  'Recreation'
-]
+export interface SpendingItem {
+  name: string
+  label?: string
+  cents: number
+  emoji?: string
+  color?: string
+  children?: SpendingChild[]
+}
 
 const palette = [
   '#2A78D6',
@@ -28,7 +24,10 @@ const palette = [
   '#EDA100',
   '#E87BA4',
   '#008300',
-  '#6250D6'
+  '#6250D6',
+  '#C2410C',
+  '#0E7490',
+  '#7C3AED'
 ]
 
 const otherColor = '#898781'
@@ -40,35 +39,15 @@ interface Slice {
   color: string
 }
 
-export const buildSlices = (items: SpendingItem[]): Slice[] => {
-  const slices: Slice[] = []
-  for (let index = 0; index < paletteOrder.length; index += 1) {
-    const id = paletteOrder[index]
-    const item = items.find((entry) => canonicalId(entry.name) === id)
-    if (!item || item.cents <= 0) continue
-    slices.push({
-      name: id,
-      label: displayName(id),
+export const buildSlices = (items: SpendingItem[]): Slice[] =>
+  items
+    .filter((item) => item.cents > 0)
+    .map((item, index) => ({
+      name: item.name,
+      label: item.label ?? displayName(item.name),
       cents: item.cents,
-      color: palette[index]
-    })
-  }
-
-  const otherCents = items
-    .filter((item) => !paletteOrder.includes(canonicalId(item.name)))
-    .reduce((total, item) => total + Math.max(0, item.cents), 0)
-
-  if (otherCents > 0) {
-    slices.push({
-      name: 'other',
-      label: '其他',
-      cents: otherCents,
-      color: otherColor
-    })
-  }
-
-  return slices
-}
+      color: palette[index % palette.length] ?? otherColor
+    }))
 
 export const SpendingBarChart = ({
   items,
@@ -81,15 +60,37 @@ export const SpendingBarChart = ({
     {items.map((item) => {
       const ratio = total > 0 ? Math.min(1, item.cents / total) : 0
       return (
-        <div className="bar-row" key={item.name}>
-          <span className="emoji-bubble">
-            {emojiFor(item.name)}
-          </span>
-          <span className="bar-label">{displayName(item.name)}</span>
-          <div className="bar-track">
-            <div className="bar-fill" style={{ width: `${ratio * 100}%` }} />
+        <div className="bar-group" key={item.name}>
+          <div className="bar-row">
+            <span
+              className="emoji-bubble"
+              style={item.color ? { background: item.color } : undefined}
+            >
+              {item.emoji ?? emojiFor(item.name)}
+            </span>
+            <span className="bar-label">
+              {item.label ?? displayName(item.name)}
+            </span>
+            <div className="bar-track">
+              <div className="bar-fill" style={{ width: `${ratio * 100}%` }} />
+            </div>
+            <span className="bar-amount">¥{money(item.cents)}</span>
           </div>
-          <span className="bar-amount">¥{money(item.cents)}</span>
+          {item.children && item.children.length > 0 && (
+            <div className="bar-children">
+              {item.children
+                .filter((child) => child.cents !== 0)
+                .map((child) => (
+                  <div
+                    className="bar-child"
+                    key={child.categoryId ?? `${item.name}:${child.label}`}
+                  >
+                    <span>{child.label}</span>
+                    <span>{moneyWithSign(child.cents)}</span>
+                  </div>
+                ))}
+            </div>
+          )}
         </div>
       )
     })}

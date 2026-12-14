@@ -7,8 +7,10 @@ import type {
 } from './data'
 import { isoDate, type LocalDate } from './date'
 
-const VERSION = 1
-const KEY_PREFIX = 'familybudget.cache.v1'
+// v2 stores CategoryRow with parent_id/display_name/color/sort_order/archive
+// fields. v1 entries use a different key, so they are ignored without parsing.
+const VERSION = 2
+const KEY_PREFIX = 'familybudget.cache.v2'
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
 export interface CachedBootstrap {

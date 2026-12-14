@@ -8,7 +8,12 @@ export const makeTransaction = (
     TransactionRecord,
     'type' | 'amountCents' | 'category' | 'occurredOn'
   > &
-    Partial<Pick<TransactionRecord, 'note' | 'occurredAt' | 'createdAt' | 'id'>>
+    Partial<
+      Pick<
+        TransactionRecord,
+        'note' | 'occurredAt' | 'createdAt' | 'id' | 'categoryId'
+      >
+    >
 ): TransactionRecord => {
   sequence += 1
   const occurredAt =
@@ -24,6 +29,7 @@ export const makeTransaction = (
     type: input.type,
     amountCents: input.amountCents,
     category: input.category,
+    categoryId: input.categoryId,
     note: input.note ?? '',
     account: 'Default',
     currency: 'CNY',

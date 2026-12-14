@@ -129,6 +129,60 @@ service_role / secret key 放进前端。
   - 转账 → `Income Or Expenditure=Transfer`，金额正数，不计入支出或收入；
   - 正数 Income / Expenditure 导入后仍是收入 / 支出；
   - 同一文件重复导入使用相同稳定 ID，不会新增重复流水。
+  - CSV 的 `Type` 列写入分类的稳定内部名（如 `__tpl.leaf.home-cooking`）；
+    再次导入时优先按内部名匹配，因此本 App 导出的 CSV 可以无损往返。
+    外部账单仍可使用内建别名或历史分类名，无法识别时归入「其他/其他收入」并提示数量。
+
+## 分类体系（0009 migration）
+
+家庭共享一套两级分类：父分类只用于汇总，记账和预算只能选择二级分类。
+
+- 推荐模板（所有者/管理员可在「账户 → 分类管理」调整）：
+  - 支出：餐饮、人情社交、生活日用、购物、交通、居住、通讯订阅、医疗健康、
+    学习教育、旅行住宿、美容个护、运动健身、宠物、育儿母婴、金融费用、捐赠、其他；
+  - 收入：工作收入、理财收入、人情收入、其他收入。
+- 迁移前已存在的分类不会被改写：每个家庭、每种收支各有一个只读的
+  「未细分」父分类，旧分类挂在下面，名称、UUID、流水/预算关联都保持原样。
+- 父分类不能建预算；父金额由子分类自动合计。首页、统计、预算设置按父分类分组，
+  统计图表的每个项目是父分类，其金额为子分类净支出（支出 − 退款）。
+- 每个用户最多可在本机置顶 8 个常用二级分类（localStorage，
+  key 为 `familybudget.categoryPins.v1.<userId>.<householdId>`）。
+  常用分类只保存在当前设备，不同步到其他设备；显式退出登录时清除。
+- 新家庭只创建推荐模板，不创建「未细分」；已有家庭由迁移补齐。
+- 迁移重复执行是安全的：历史重挂只处理尚无 `__tpl.*` / `__system.*` 行的家庭，
+  并跳过 `__custom.*` 根分类；首次执行后新建的家庭和自定义父分类不会被移动。
+
+### 手动应用迁移（部署闸门）
+
+代码依赖 `0009_category_tree.sql`。**在迁移成功执行并核对指纹之前，不要把本版本部署到线上。**
+
+1. 在 Supabase Dashboard → SQL Editor 打开并完整执行
+   `supabase/migrations/0009_category_tree.sql`（或审核后 `supabase db push`）；
+2. 先记录迁移前指纹，再执行迁移，最后用相同查询核对流水和预算计划没有被改写：
+
+```sql
+-- 迁移前后各执行一次，两次数值必须完全一致
+select count(*) as rows,
+       coalesce(sum(amount_cents), 0) as amount_sum,
+       count(category_id) as with_category,
+       md5(string_agg(id::text || ':' || coalesce(category_id::text, '-'),
+                      ',' order by id)) as fingerprint
+from public.transactions
+where household_id = '<HOUSEHOLD_ID>';
+
+select count(*) as rows,
+       coalesce(sum(amount_cents), 0) as amount_sum,
+       count(category_id) as with_category,
+       md5(string_agg(id::text || ':' || coalesce(category_id::text, '-'),
+                      ',' order by id)) as fingerprint
+from public.budget_plans
+where household_id = '<HOUSEHOLD_ID>';
+```
+
+3. 迁移文件头部注释还包含列 / 约束 / 索引 / 策略、`is_household_admin` 签名和
+   null 计数的只读核对查询；
+4. 确认无误后再按团队流程部署网页版；新家庭创建会调用
+   `seed_default_categories` RPC，迁移未执行时该调用会失败。
 
 ## 部署到 GitHub Pages
 

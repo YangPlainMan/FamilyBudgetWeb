@@ -1,5 +1,10 @@
 import { useMemo, useRef, type TouchEvent } from 'react'
 import { displayName, emojiFor } from '../lib/categories'
+import {
+  buildCategoryTree,
+  categoryIcon,
+  categoryPath
+} from '../lib/categoryTree'
 import type { TransactionRecord } from '../lib/budget'
 import type { MonthData } from '../lib/data'
 import { netExpenseCents, sumByType } from '../lib/aggregate'
@@ -51,6 +56,10 @@ export default function MonthTransactions({
   onClose
 }: MonthTransactionsProps) {
   const isExpense = type === 'expense'
+  const tree = useMemo(
+    () => buildCategoryTree(data?.categories ?? []),
+    [data?.categories]
+  )
   const items = useMemo(
     () =>
       (data?.transactions ?? []).filter((transaction) =>
@@ -196,15 +205,22 @@ export default function MonthTransactions({
                           // sign so the listed rows add up to the net total.
                           const positive =
                             !isExpense || transaction.type === 'refund'
+                          const row = transaction.categoryId
+                            ? tree.byId.get(transaction.categoryId) ?? null
+                            : null
                           const content = (
                             <>
                               <span className="emoji-bubble">
-                                {emojiFor(transaction.category)}
+                                {row
+                                  ? categoryIcon(row)
+                                  : emojiFor(transaction.category)}
                               </span>
                               <div className="transaction-main">
                                 <span>
                                   {transaction.note ||
-                                    displayName(transaction.category)}
+                                    (row
+                                      ? categoryPath(tree, row)
+                                      : displayName(transaction.category))}
                                 </span>
                                 <span className="muted small">
                                   {transactionTimeLabel(

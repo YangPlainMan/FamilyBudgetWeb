@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { canonicalId, categoryOptions } from '../lib/categories'
+import { canonicalId } from '../lib/categories'
+import {
+  buildCategoryTree,
+  categoryDisplayName,
+  categoryIcon,
+  isArchivedCategory,
+  isLegacyLeaf,
+  selectableLeaves
+} from '../lib/categoryTree'
 import {
   categoryBudgets,
   monthlyTotal as snapshotTotal,
@@ -7,11 +15,7 @@ import {
   validateCycleSettings,
   type BudgetCycleSettings
 } from '../lib/budget'
-import {
-  centsFromInput,
-  money,
-  todayLocal
-} from '../lib/date'
+import { centsFromInput, money, todayLocal } from '../lib/date'
 import {
   loadMonth,
   saveBudget,
@@ -30,6 +34,13 @@ interface BudgetSettingsProps {
 
 const followKey = 'budget.followsCategorySum'
 
+interface BudgetLeafGroup {
+  parent: CategoryRow | null
+  label: string
+  legacy: boolean
+  leaves: CategoryRow[]
+}
+
 export default function BudgetSettings({
   household,
   userId,
@@ -37,6 +48,7 @@ export default function BudgetSettings({
   onClose,
   onSaved
 }: BudgetSettingsProps) {
+  const tree = useMemo(() => buildCategoryTree(categories), [categories])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -55,7 +67,60 @@ export default function BudgetSettings({
   // annual budget intact.
   const [totalsDirty, setTotalsDirty] = useState(false)
 
-  const options = useMemo(() => categoryOptions(categories, 'expense'), [categories])
+  const editableLeaves = useMemo(
+    () => selectableLeaves(tree, 'expense'),
+    [tree]
+  )
+  const editableIds = useMemo(
+    () => new Set(editableLeaves.map((leaf) => leaf.id)),
+    [editableLeaves]
+  )
+  // Archived and legacy leaves are read-only but stay in the totals and in the
+  // saved list, so existing plans/instances are not silently deleted.
+  const readOnlyLeaves = useMemo(
+    () =>
+      tree.leaves.filter(
+        (row) =>
+          row.kind === 'expense' &&
+          !editableIds.has(row.id) &&
+          (isArchivedCategory(row) || isLegacyLeaf(tree, row))
+      ),
+    [tree, editableIds]
+  )
+  const groups = useMemo<BudgetLeafGroup[]>(() => {
+    const byParent = new Map<string, BudgetLeafGroup>()
+    for (const leaf of [...editableLeaves, ...readOnlyLeaves]) {
+      const parent = leaf.parent_id
+        ? tree.byId.get(leaf.parent_id) ?? null
+        : null
+      const key = parent?.id ?? '__unknown__'
+      const group =
+        byParent.get(key) ??
+        ({
+          parent,
+          label: parent ? categoryDisplayName(parent) : '其他',
+          legacy: Boolean(parent?.name.startsWith('__system.legacy.')),
+          leaves: []
+        } satisfies BudgetLeafGroup)
+      group.leaves.push(leaf)
+      byParent.set(key, group)
+    }
+
+    return [...byParent.values()]
+      .map((group) => ({
+        ...group,
+        leaves: group.leaves.sort(
+          (left, right) => left.sort_order - right.sort_order
+        )
+      }))
+      .sort((left, right) => {
+        if (left.legacy !== right.legacy) return left.legacy ? 1 : -1
+        const leftOrder = left.parent?.sort_order ?? 999
+        const rightOrder = right.parent?.sort_order ?? 999
+        if (leftOrder !== rightOrder) return leftOrder - rightOrder
+        return left.label.localeCompare(right.label, 'zh-CN')
+      })
+  }, [editableLeaves, readOnlyLeaves, tree])
 
   useEffect(() => {
     let canceled = false
@@ -77,8 +142,13 @@ export default function BudgetSettings({
 
         const nextAmounts: Record<string, string> = {}
         for (const budget of categoryBudgets(data.monthly)) {
-          if (!budget.category) continue
-          nextAmounts[canonicalId(budget.category)] = money(budget.amountCents)
+          const categoryId =
+            budget.categoryId ??
+            tree.rows.find(
+              (row) => row.name === canonicalId(budget.category ?? '')
+            )?.id
+          if (!categoryId) continue
+          nextAmounts[categoryId] = money(budget.amountCents)
         }
         setAmounts(nextAmounts)
       } catch (err) {
@@ -140,17 +210,18 @@ export default function BudgetSettings({
       return
     }
 
-    const categoryList: { name: string; cents: number }[] = []
-    for (const option of options) {
-      const value = amounts[option.id]
+    const categoryList: { categoryId: string; cents: number }[] = []
+    for (const [categoryId, value] of Object.entries(amounts)) {
       if (value === undefined || value.trim() === '') continue
       const cents = centsFromInput(value)
       if (cents === null) {
-        setError(`分类「${option.displayName}」金额无效`)
+        const label =
+          tree.byId.get(categoryId)?.display_name ?? '分类'
+        setError(`分类「${label}」金额无效`)
         return
       }
       if (cents > 0) {
-        categoryList.push({ name: option.id, cents })
+        categoryList.push({ categoryId, cents })
       }
     }
 
@@ -177,7 +248,8 @@ export default function BudgetSettings({
         todayLocal(),
         monthly,
         annual,
-        categoryList
+        categoryList,
+        categories
       )
       onSaved()
     } catch (err) {
@@ -185,6 +257,12 @@ export default function BudgetSettings({
       setBusy(false)
     }
   }
+
+  const groupSubtotal = (group: BudgetLeafGroup) =>
+    group.leaves.reduce(
+      (total, leaf) => total + (centsFromInput(amounts[leaf.id] ?? '') ?? 0),
+      0
+    )
 
   return (
     <div className="modal-page">
@@ -299,36 +377,66 @@ export default function BudgetSettings({
           <section className="panel">
             <div className="section-heading">
               <h2 className="section-title">分类预算</h2>
-              <span className="muted small">
-                合计 ¥{money(sumCents())}
-              </span>
+              <span className="muted small">合计 ¥{money(sumCents())}</span>
             </div>
             <p className="muted small budget-rollover-note">
+              预算只能设置在二级分类上；父分类金额为子分类自动合计。
               每个分类按「月度预算 × 12」作为年度封顶。本月没花完的额度会自动结转到下个月；全年合计不会超过年度预算。
+              历史分类与已归档分类的预算只读，但仍计入合计与校验。
             </p>
             <div className="budget-category-list">
-              {options.map((option) => (
-                <div className="budget-category-row" key={option.id}>
-                  <span
-                    className="emoji-bubble"
-                    style={{ background: option.colorHex }}
-                  >
-                    {option.emoji}
-                  </span>
-                  <span className="budget-category-name">
-                    {option.displayName}
-                  </span>
-                  <input
-                    className="budget-input"
-                    inputMode="decimal"
-                    placeholder="未设置"
-                    value={amounts[option.id] ?? ''}
-                    onChange={(event) =>
-                      updateAmount(option.id, event.target.value)
-                    }
-                  />
+              {groups.map((group) => (
+                <div className="budget-category-group" key={group.parent?.id ?? group.label}>
+                  <div className="budget-category-parent">
+                    <span>
+                      {group.parent ? categoryIcon(group.parent) : '🏷️'}{' '}
+                      {group.label}
+                      {group.legacy ? '（历史）' : ''}
+                    </span>
+                    <span className="muted small">
+                      合计 ¥{money(groupSubtotal(group))}
+                    </span>
+                  </div>
+                  {group.leaves.map((leaf) => {
+                    const editable = editableIds.has(leaf.id)
+                    return (
+                      <div className="budget-category-row" key={leaf.id}>
+                        <span
+                          className="emoji-bubble"
+                          style={leaf.color ? { background: leaf.color } : undefined}
+                        >
+                          {categoryIcon(leaf)}
+                        </span>
+                        <span className="budget-category-name">
+                          {categoryDisplayName(leaf)}
+                          {leaf.archived_at ? '（已归档）' : ''}
+                          {isLegacyLeaf(tree, leaf) ? '（历史）' : ''}
+                        </span>
+                        {editable ? (
+                          <input
+                            className="budget-input"
+                            inputMode="decimal"
+                            placeholder="未设置"
+                            value={amounts[leaf.id] ?? ''}
+                            onChange={(event) =>
+                              updateAmount(leaf.id, event.target.value)
+                            }
+                          />
+                        ) : (
+                          <span className="budget-readonly">
+                            ¥{money(centsFromInput(amounts[leaf.id] ?? '') ?? 0)}
+                          </span>
+                        )}
+                      </div>
+                    )
+                  })}
                 </div>
               ))}
+              {groups.length === 0 && (
+                <p className="muted small">
+                  还没有可选分类，请先在分类管理中应用推荐分类。
+                </p>
+              )}
             </div>
           </section>
 

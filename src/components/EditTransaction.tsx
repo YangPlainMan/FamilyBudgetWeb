@@ -5,6 +5,8 @@ import TransactionForm from './TransactionForm'
 interface EditTransactionProps {
   transaction: TransactionRecord
   categories: CategoryRow[]
+  userId: string
+  householdId: string
   onSave: (input: TransactionInput) => Promise<void>
   onDelete: () => Promise<void>
   onClose: () => void
@@ -13,6 +15,8 @@ interface EditTransactionProps {
 export default function EditTransaction({
   transaction,
   categories,
+  userId,
+  householdId,
   onSave,
   onDelete,
   onClose
@@ -21,6 +25,8 @@ export default function EditTransaction({
     <TransactionForm
       title="编辑流水"
       categories={categories}
+      userId={userId}
+      householdId={householdId}
       initial={transaction}
       onSave={onSave}
       onDelete={onDelete}

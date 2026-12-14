@@ -6,7 +6,11 @@ import {
   sumByType,
   totalBalances
 } from '../aggregate'
-import { categorySpendingFrom } from '../data'
+import {
+  buildCategoryTree,
+  categorySpendingByParent
+} from '../categoryTree'
+import { makeCategory } from './categoryFixtures'
 import { date, makeTransaction } from './fixtures'
 
 const transactions = [
@@ -89,14 +93,40 @@ describe('shared aggregation', () => {
     ).toBe(incomeCents(transactions))
   })
 
-  it('Stats categories are consistent with the net total', () => {
-    const items = categorySpendingFrom(transactions)
+  it('Stats parent rollups are consistent with the net total', () => {
+    const tree = buildCategoryTree([
+      makeCategory({
+        id: 'p-dining',
+        name: '__tpl.parent.dining',
+        display_name: '餐饮'
+      }),
+      makeCategory({
+        id: 'l-dining',
+        name: 'Dining',
+        display_name: '吃饭',
+        parent_id: 'p-dining'
+      }),
+      makeCategory({
+        id: 'p-fruit',
+        name: '__tpl.parent.fruit',
+        display_name: '水果'
+      }),
+      makeCategory({
+        id: 'l-fruit',
+        name: 'Fruit',
+        display_name: '水果',
+        parent_id: 'p-fruit'
+      })
+    ])
+    const items = categorySpendingByParent(transactions, tree)
     const chartTotal = items.reduce((total, item) => total + item.cents, 0)
     expect(chartTotal).toBe(3500)
-    // Dining net 2000, Fruit net 1500.
-    expect(items).toEqual([
-      { name: 'Dining', cents: 2000 },
-      { name: 'Fruit', cents: 1500 }
+    // Dining parent net 2000, Fruit parent net 1500.
+    expect(
+      items.map(({ label, cents }) => ({ label, cents }))
+    ).toEqual([
+      { label: '餐饮', cents: 2000 },
+      { label: '水果', cents: 1500 }
     ])
   })
 })

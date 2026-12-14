@@ -1,13 +1,10 @@
 import { supabase } from './supabase'
-import { expenseSideAmount } from './aggregate'
-import {
-  canonicalId,
-  emojiFor,
-  builtInCategories,
-  type CategoryKind
-} from './categories'
+import { type CategoryKind } from './categories'
+import { buildCategoryTree, resolveImportCategory } from './categoryTree'
+import { isLegacyInternalName } from './categoryTemplate'
 import {
   annualPeriod,
+  categoryKey,
   materializeAnnual,
   materializeMonthly,
   monthlyPeriod,
@@ -18,6 +15,7 @@ import {
   type BudgetPeriodSnapshot,
   type BudgetPlan,
   type BudgetScope,
+  type TransactionInput,
   type TransactionRecord,
   type TransactionType
 } from './budget'
@@ -57,9 +55,15 @@ export interface FamilyMember {
 export interface CategoryRow {
   id: string
   household_id: string
+  /** Stable internal name used by imports/CSV; never shown directly. */
   name: string
   kind: CategoryKind
   icon: string | null
+  parent_id: string | null
+  display_name: string | null
+  color: string | null
+  sort_order: number
+  archived_at: string | null
 }
 
 export interface CategoryRollover {
@@ -118,8 +122,11 @@ export const settingsFromHousehold = (household: Household): BudgetCycleSettings
 export const loadCategories = async (householdId: string): Promise<CategoryRow[]> => {
   const { data, error } = await supabase
     .from('categories')
-    .select('id, household_id, name, kind, icon')
+    .select(
+      'id, household_id, name, kind, icon, parent_id, display_name, color, sort_order, archived_at'
+    )
     .eq('household_id', householdId)
+    .order('sort_order')
     .order('name')
 
   if (error) throw new Error(errorMessage(error))
@@ -128,55 +135,106 @@ export const loadCategories = async (householdId: string): Promise<CategoryRow[]
     household_id: row.household_id,
     name: row.name,
     kind: row.kind,
-    icon: row.icon
+    icon: row.icon,
+    parent_id: row.parent_id ?? null,
+    display_name: row.display_name ?? null,
+    color: row.color ?? null,
+    sort_order: row.sort_order ?? 0,
+    archived_at: row.archived_at ?? null
   }))
 }
 
-const seedCategories = async (householdId: string) => {
-  const rows = builtInCategories.map((category) => ({
-    household_id: householdId,
-    name: category.id,
-    kind: category.kind,
-    icon: category.emoji
-  }))
-  const { error } = await supabase
-    .from('categories')
-    .upsert(rows, { onConflict: 'household_id,name', ignoreDuplicates: true })
+/**
+ * New households and the "应用推荐分类" action use the guarded RPC from
+ * migration 0009. It only inserts missing template rows and never overwrites
+ * edits/archive state; clients do not seed categories directly.
+ */
+export const seedDefaultCategories = async (
+  householdId: string
+): Promise<void> => {
+  const { error } = await supabase.rpc('seed_default_categories', {
+    p_household: householdId
+  })
   if (error) throw new Error(errorMessage(error))
 }
 
-export const ensureCategories = async (
+export interface CategoryMutation {
+  displayName: string
+  icon: string
+  color: string
+  sortOrder: number
+}
+
+const categoryUpdate = (input: Partial<CategoryMutation>) => {
+  const row: Record<string, unknown> = {}
+  if (input.displayName !== undefined) {
+    const displayName = input.displayName.trim()
+    if (!displayName) throw new Error('分类名称不能为空')
+    row.display_name = displayName
+  }
+  if (input.icon !== undefined) row.icon = input.icon
+  if (input.color !== undefined) row.color = input.color
+  if (input.sortOrder !== undefined) row.sort_order = input.sortOrder
+  return row
+}
+
+const newCategoryName = () =>
+  `__custom.${typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(16).slice(2)}`}`
+
+export const createCategory = async (
   householdId: string,
-  names: { name: string; kind: CategoryKind }[]
-): Promise<Map<string, string>> => {
-  const existing = await loadCategories(householdId)
-  const map = new Map(existing.map((row) => [row.name, row.id]))
-  const missing = new Map<string, CategoryKind>()
-
-  for (const item of names) {
-    const canonical = canonicalId(item.name)
-    if (!map.has(canonical)) {
-      missing.set(canonical, item.kind)
-    }
+  input: {
+    displayName: string
+    kind: CategoryKind
+    parentId: string | null
+    icon: string
+    color: string
+    sortOrder: number
   }
+): Promise<void> => {
+  const displayName = input.displayName.trim()
+  if (!displayName) throw new Error('分类名称不能为空')
+  const { error } = await supabase.from('categories').insert({
+    household_id: householdId,
+    name: newCategoryName(),
+    kind: input.kind,
+    icon: input.icon,
+    display_name: displayName,
+    color: input.color,
+    sort_order: input.sortOrder,
+    parent_id: input.parentId
+  })
+  if (error) throw new Error(errorMessage(error))
+}
 
-  if (missing.size > 0) {
-    const rows = [...missing.entries()].map(([name, kind]) => ({
-      household_id: householdId,
-      name,
-      kind,
-      icon: emojiFor(name)
-    }))
-    const { error } = await supabase
-      .from('categories')
-      .upsert(rows, { onConflict: 'household_id,name', ignoreDuplicates: true })
-    if (error) throw new Error(errorMessage(error))
+export const updateCategory = async (
+  categoryId: string,
+  input: Partial<CategoryMutation & { archivedAt: string | null }>
+): Promise<void> => {
+  const row: Record<string, unknown> = categoryUpdate(input)
+  if (input.archivedAt !== undefined) row.archived_at = input.archivedAt
+  if (Object.keys(row).length === 0) return
 
-    const refreshed = await loadCategories(householdId)
-    for (const row of refreshed) map.set(row.name, row.id)
+  const { data, error } = await supabase
+    .from('categories')
+    .update(row)
+    .eq('id', categoryId)
+    .select('id')
+  if (error) throw new Error(errorMessage(error))
+  if (!data || data.length === 0) {
+    throw new Error('没有权限修改分类')
   }
+}
 
-  return map
+/** Swap two siblings' sort_order values (up/down buttons). */
+export const swapCategoryOrder = async (
+  first: { id: string; sortOrder: number },
+  second: { id: string; sortOrder: number }
+): Promise<void> => {
+  await updateCategory(first.id, { sortOrder: second.sortOrder })
+  await updateCategory(second.id, { sortOrder: first.sortOrder })
 }
 
 const seedDefaultPlans = async (
@@ -286,7 +344,7 @@ const ensureHouseholdInner = async (
       .single()
 
     const household = requireData(created as Household | null, createError)
-    await seedCategories(household.id)
+    await seedDefaultCategories(household.id)
     await seedDefaultPlans(household.id, userId, settingsFromHousehold(household))
     memberships = [{ household, role: 'owner' }]
   }
@@ -502,6 +560,7 @@ export const loadPlans = async (
     id: row.id,
     scope: APP_SCOPE[row.scope] ?? 'monthlyTotal',
     category: row.category_id ? categoryNames.get(row.category_id) ?? null : null,
+    categoryId: row.category_id ?? null,
     amountCents: row.amount_cents,
     effectiveFrom: parseLocalDate(row.effective_from),
     active: row.active
@@ -572,23 +631,11 @@ const loadSnapshot = async (
 
     periodId = await ensurePeriod(householdId, kind, period)
 
-    const categoryMap = await ensureCategories(
-      householdId,
-      materialized.budgets
-        .filter((budget) => Boolean(budget.category))
-        .map((budget) => ({
-          name: budget.category as string,
-          kind: 'expense' as CategoryKind
-        }))
-    )
-
     const insertRows = materialized.budgets.map((budget) => ({
       id: budget.id,
       period_id: periodId,
       scope: DB_SCOPE[budget.scope],
-      category_id: budget.category
-        ? categoryMap.get(canonicalId(budget.category)) ?? null
-        : null,
+      category_id: budget.categoryId ?? null,
       amount_cents: budget.amountCents,
       source_plan_id: budget.sourcePlanID ?? null
     }))
@@ -611,6 +658,7 @@ const loadSnapshot = async (
     scope: APP_SCOPE[row.scope] ?? 'monthlyTotal',
     period,
     category: row.category_id ? categoryNames.get(row.category_id) ?? null : null,
+    categoryId: row.category_id ?? null,
     amountCents: row.amount_cents,
     sourcePlanID: row.source_plan_id
   }))
@@ -678,7 +726,7 @@ export const computeRollovers = (
     if (transaction.type !== 'expense' && transaction.type !== 'refund') {
       continue
     }
-    const key = canonicalId(transaction.category)
+    const key = categoryKey(transaction.categoryId, transaction.category)
     const list = transactionsByCategory.get(key)
     if (list) {
       list.push(transaction)
@@ -691,12 +739,12 @@ export const computeRollovers = (
   for (const plan of plans) {
     if (
       plan.scope !== 'monthlyCategory' ||
-      !plan.category ||
+      (!plan.categoryId && !plan.category) ||
       plan.amountCents <= 0
     ) {
       continue
     }
-    const key = canonicalId(plan.category)
+    const key = categoryKey(plan.categoryId, plan.category)
     const existing = planStarts.get(key)
     if (!existing || compareDates(plan.effectiveFrom, existing) < 0) {
       planStarts.set(key, plan.effectiveFrom)
@@ -704,8 +752,13 @@ export const computeRollovers = (
   }
 
   for (const budget of monthly.budgets) {
-    if (budget.scope !== 'monthlyCategory' || !budget.category) continue
-    const key = canonicalId(budget.category)
+    if (
+      budget.scope !== 'monthlyCategory' ||
+      (!budget.categoryId && !budget.category)
+    ) {
+      continue
+    }
+    const key = categoryKey(budget.categoryId, budget.category)
     const planStart = planStarts.get(key)
     const startDate =
       planStart && compareDates(planStart, yearPeriod.start) > 0
@@ -819,23 +872,51 @@ export const loadMonth = async (
   return { plans, categories, monthly, annual, transactions, rollovers }
 }
 
+export const categoryKindForType = (type: TransactionType): CategoryKind =>
+  type === 'income' ? 'income' : 'expense'
+
+/**
+ * Category writes may only target a leaf. Existing legacy transactions keep
+ * their category (`allowLegacy`), but new selections must be active, non-legacy
+ * leaves from the same household and kind.
+ */
+export const validateCategorySelection = (
+  categories: CategoryRow[],
+  categoryId: string,
+  kind: CategoryKind,
+  householdId: string,
+  options: { allowLegacy?: boolean } = {}
+): CategoryRow => {
+  const row = categories.find((category) => category.id === categoryId)
+  if (!row) throw new Error('请选择有效分类')
+  if (row.household_id !== householdId) throw new Error('分类属于其他家庭')
+  if (row.kind !== kind) throw new Error('分类收支类型不一致')
+  if (row.archived_at) throw new Error('该分类已归档，不能用于新记录')
+  if (!row.parent_id) throw new Error('请选择二级分类')
+  const parent = categories.find((category) => category.id === row.parent_id)
+  if (!parent) throw new Error('分类父级不存在')
+  if (parent.household_id !== householdId) throw new Error('分类父级属于其他家庭')
+  if (parent.kind !== kind) throw new Error('分类父级类型不一致')
+  if (parent.parent_id) throw new Error('分类最多支持两级')
+  if (isLegacyInternalName(parent.name) && !options.allowLegacy) {
+    throw new Error('历史分类仅用于保留旧记录，不能新选')
+  }
+  return row
+}
+
 export const addTransaction = async (
   household: Household,
   userId: string,
-  input: {
-    type: TransactionType
-    amountCents: number
-    category: string
-    note: string
-    occurredOn: LocalDate
-  }
+  input: TransactionInput,
+  categories: CategoryRow[]
 ): Promise<void> => {
-  const kind: CategoryKind =
-    input.type === 'income' ? 'income' : 'expense'
-  const categoryMap = await ensureCategories(household.id, [
-    { name: input.category, kind }
-  ])
-  const categoryId = categoryMap.get(canonicalId(input.category)) ?? null
+  const kind = categoryKindForType(input.type)
+  validateCategorySelection(
+    categories,
+    input.categoryId,
+    kind,
+    household.id
+  )
 
   const today = todayLocal()
   const occurredAt =
@@ -848,7 +929,7 @@ export const addTransaction = async (
     created_by: userId,
     type: input.type,
     amount_cents: input.amountCents,
-    category_id: categoryId,
+    category_id: input.categoryId,
     occurred_at: occurredAt,
     occurred_on: isoDate(input.occurredOn),
     note: input.note,
@@ -860,27 +941,25 @@ export const addTransaction = async (
 export const updateTransaction = async (
   householdId: string,
   transactionId: string,
-  input: {
-    type: TransactionType
-    amountCents: number
-    category: string
-    note: string
-    occurredOn: LocalDate
-    occurredAt: string
-  }
+  input: TransactionInput & { occurredAt: string },
+  categories: CategoryRow[],
+  originalCategoryId?: string | null
 ): Promise<void> => {
-  const kind: CategoryKind = input.type === 'income' ? 'income' : 'expense'
-  const categoryMap = await ensureCategories(householdId, [
-    { name: input.category, kind }
-  ])
-  const categoryId = categoryMap.get(canonicalId(input.category)) ?? null
+  const kind = categoryKindForType(input.type)
+  validateCategorySelection(categories, input.categoryId, kind, householdId, {
+    // Editing a historical row without changing its category must keep the
+    // legacy leaf instead of forcing a move to a template leaf.
+    allowLegacy: Boolean(
+      originalCategoryId && originalCategoryId === input.categoryId
+    )
+  })
 
   const { data, error } = await supabase
     .from('transactions')
     .update({
       type: input.type,
       amount_cents: input.amountCents,
-      category_id: categoryId,
+      category_id: input.categoryId,
       occurred_at: input.occurredAt,
       occurred_on: isoDate(input.occurredOn),
       note: input.note
@@ -899,28 +978,97 @@ export const deleteTransaction = async (id: string): Promise<void> => {
   if (error) throw new Error(errorMessage(error))
 }
 
+export interface BudgetCategoryInput {
+  categoryId: string
+  cents: number
+}
+
+/**
+ * Budgets attach to leaves only. Archived/legacy leaves are accepted so an
+ * existing plan can be re-saved unchanged, but the UI only offers inputs for
+ * active template leaves.
+ */
+const validateBudgetCategory = (
+  categories: CategoryRow[],
+  categoryId: string,
+  householdId: string
+): CategoryRow => {
+  const row = categories.find((category) => category.id === categoryId)
+  if (!row) throw new Error('预算分类不存在')
+  if (row.household_id !== householdId) throw new Error('预算分类属于其他家庭')
+  if (row.kind !== 'expense') throw new Error('预算只能使用支出分类')
+  if (!row.parent_id) throw new Error('预算必须使用二级分类')
+  const parent = categories.find((category) => category.id === row.parent_id)
+  if (!parent) throw new Error('预算分类父级不存在')
+  if (parent.parent_id) throw new Error('分类最多支持两级')
+  return row
+}
+
+const isLegacyBudgetLeaf = (
+  categories: CategoryRow[],
+  row: CategoryRow
+): boolean => {
+  if (!row.parent_id) return false
+  const parent = categories.find((category) => category.id === row.parent_id)
+  return Boolean(parent && isLegacyInternalName(parent.name))
+}
+
+/** Archived and legacy leaves are read-only: their plans/instances survive. */
+const isReadOnlyBudgetLeaf = (
+  categories: CategoryRow[],
+  row: CategoryRow
+): boolean => Boolean(row.archived_at) || isLegacyBudgetLeaf(categories, row)
+
+const isEditableBudgetLeaf = (
+  categories: CategoryRow[],
+  row: CategoryRow
+): boolean =>
+  row.kind === 'expense' &&
+  Boolean(row.parent_id) &&
+  !isReadOnlyBudgetLeaf(categories, row)
+
 const insertPlanRows = async (
   householdId: string,
   userId: string,
   settings: BudgetCycleSettings,
   monthlyTotalCents: number,
   annualTotalCents: number,
-  categories: { name: string; cents: number }[]
+  categories: BudgetCategoryInput[],
+  allCategories: CategoryRow[],
+  editableLeafIds: string[]
 ) => {
   const today = todayLocal()
   const monthly = monthlyPeriod(today, settings)
   const annual = annualPeriod(today, settings)
-  const categoryMap = await ensureCategories(
-    householdId,
-    categories.map((item) => ({ name: item.name, kind: 'expense' as CategoryKind }))
-  )
+  for (const item of categories) {
+    validateBudgetCategory(allCategories, item.categoryId, householdId)
+  }
 
-  const { error: deactivateError } = await supabase
+  // Totals are replaced. Read-only legacy/archived category plans keep their
+  // active state, effective date, amount and current-period instances; only
+  // editable leaf plans are deactivated before the new snapshot is inserted.
+  const { error: deactivateTotalError } = await supabase
     .from('budget_plans')
     .update({ active: false })
     .eq('household_id', householdId)
     .eq('active', true)
-  if (deactivateError) throw new Error(errorMessage(deactivateError))
+    .in('scope', [DB_SCOPE.monthlyTotal, DB_SCOPE.annualTotal])
+  if (deactivateTotalError) {
+    throw new Error(errorMessage(deactivateTotalError))
+  }
+
+  if (editableLeafIds.length > 0) {
+    const { error: deactivateCategoryError } = await supabase
+      .from('budget_plans')
+      .update({ active: false })
+      .eq('household_id', householdId)
+      .eq('active', true)
+      .eq('scope', DB_SCOPE.monthlyCategory)
+      .in('category_id', editableLeafIds)
+    if (deactivateCategoryError) {
+      throw new Error(errorMessage(deactivateCategoryError))
+    }
+  }
 
   const rows: any[] = [
     {
@@ -934,7 +1082,7 @@ const insertPlanRows = async (
     ...categories.map((item) => ({
       household_id: householdId,
       scope: DB_SCOPE.monthlyCategory,
-      category_id: categoryMap.get(canonicalId(item.name)) ?? null,
+      category_id: item.categoryId,
       amount_cents: item.cents,
       effective_from: isoDate(monthly.end),
       active: true,
@@ -961,14 +1109,26 @@ export const saveBudget = async (
   anchor: LocalDate,
   monthlyTotalCents: number,
   annualTotalCents: number,
-  categories: { name: string; cents: number }[]
+  categories: BudgetCategoryInput[],
+  allCategories: CategoryRow[]
 ): Promise<void> => {
   const monthly = monthlyPeriod(anchor, settings)
   const annual = annualPeriod(anchor, settings)
-  const categoryMap = await ensureCategories(
-    household.id,
-    categories.map((item) => ({ name: item.name, kind: 'expense' as CategoryKind }))
-  )
+
+  // Validate everything before the first write. Read-only legacy/archived
+  // entries are validated but excluded from insert/replace below.
+  const validated = categories.map((item) => ({
+    item,
+    row: validateBudgetCategory(allCategories, item.categoryId, household.id)
+  }))
+  const editable = validated
+    .filter(({ row }) => !isReadOnlyBudgetLeaf(allCategories, row))
+    .map(({ item }) => item)
+  // Delete/replace every editable leaf's current-period instance, not only the
+  // ones still carrying an amount, so clearing an input removes its budget.
+  const editableLeafIds = allCategories
+    .filter((row) => isEditableBudgetLeaf(allCategories, row))
+    .map((row) => row.id)
 
   const { error: householdError } = await supabase
     .from('households')
@@ -981,11 +1141,28 @@ export const saveBudget = async (
   if (householdError) throw new Error(errorMessage(householdError))
 
   const monthlyPeriodId = await ensurePeriod(household.id, 'monthly', monthly)
-  const { error: deleteMonthlyError } = await supabase
+  // Replace the total row and editable leaf rows only. Instances belonging to
+  // legacy/archived leaves are left untouched.
+  const { error: deleteMonthlyTotalError } = await supabase
     .from('budget_instances')
     .delete()
     .eq('period_id', monthlyPeriodId)
-  if (deleteMonthlyError) throw new Error(errorMessage(deleteMonthlyError))
+    .eq('scope', DB_SCOPE.monthlyTotal)
+  if (deleteMonthlyTotalError) {
+    throw new Error(errorMessage(deleteMonthlyTotalError))
+  }
+
+  if (editableLeafIds.length > 0) {
+    const { error: deleteMonthlyCategoryError } = await supabase
+      .from('budget_instances')
+      .delete()
+      .eq('period_id', monthlyPeriodId)
+      .eq('scope', DB_SCOPE.monthlyCategory)
+      .in('category_id', editableLeafIds)
+    if (deleteMonthlyCategoryError) {
+      throw new Error(errorMessage(deleteMonthlyCategoryError))
+    }
+  }
 
   const monthlyRows: any[] = [
     {
@@ -995,10 +1172,10 @@ export const saveBudget = async (
       category_id: null,
       source_plan_id: null
     },
-    ...categories.map((item) => ({
+    ...editable.map((item) => ({
       period_id: monthlyPeriodId,
       scope: DB_SCOPE.monthlyCategory,
-      category_id: categoryMap.get(canonicalId(item.name)) ?? null,
+      category_id: item.categoryId,
       amount_cents: item.cents,
       source_plan_id: null
     }))
@@ -1030,7 +1207,9 @@ export const saveBudget = async (
     settings,
     monthlyTotalCents,
     annualTotalCents,
-    categories
+    editable,
+    allCategories,
+    editableLeafIds
   )
 }
 
@@ -1151,56 +1330,133 @@ const chunk = <T,>(items: T[], size: number): T[][] => {
   return chunks
 }
 
+export interface ImportResult {
+  transactions: number
+  plans: number
+  periods: number
+  /** Rows whose category name was not recognized and used 其他/其他收入. */
+  fallbacks: number
+}
+
 export const importArchive = async (
   householdId: string,
   userId: string,
   archive: ArchiveJson
-): Promise<{ transactions: number; plans: number; periods: number }> => {
+): Promise<ImportResult> => {
   if (archive.schemaVersion !== 1) {
     throw new Error('不支持的备份版本')
   }
 
-  const categoryRequests = new Map<string, CategoryKind>()
-  for (const transaction of archive.transactions ?? []) {
-    categoryRequests.set(
-      canonicalId(transaction.category ?? 'Others'),
-      transaction.type === 'income' ? 'income' : 'expense'
-    )
-  }
-  for (const plan of archive.plans ?? []) {
-    if (plan.category) {
-      categoryRequests.set(canonicalId(plan.category), 'expense')
+  // Imports never create taxonomy. Resolve every transaction/budget category
+  // before the first write so an unknown name aborts without partial data.
+  const tree = buildCategoryTree(await loadCategories(householdId))
+  const cache = new Map<
+    string,
+    ReturnType<typeof resolveImportCategory>
+  >()
+  let fallbacks = 0
+
+  const resolve = (name: string | null | undefined, kind: CategoryKind) => {
+    const value = (name ?? '').trim()
+    const key = `${kind}:${value}`
+    const cached = cache.get(key)
+    if (cached) {
+      if (cached.fallback) fallbacks += 1
+      return cached
     }
-  }
-  for (const snapshot of archive.periods ?? []) {
-    for (const budget of snapshot.budgets ?? []) {
-      if (budget.category) {
-        categoryRequests.set(canonicalId(budget.category), 'expense')
-      }
+    const resolution = resolveImportCategory(value, kind, tree)
+    cache.set(key, resolution)
+    if (resolution.fallback) fallbacks += 1
+    if (!resolution.category) {
+      throw new Error(
+        `无法解析分类「${value}」，请先执行 0009 迁移或“应用推荐分类”`
+      )
     }
+    return resolution
   }
 
-  const categoryMap = await ensureCategories(
-    householdId,
-    [...categoryRequests.entries()].map(([name, kind]) => ({ name, kind }))
+  const isCategoryBudgetScope = (scope: unknown) =>
+    scope === 'monthlyCategory' || scope === 'monthly_category'
+
+  /**
+   * Category-scoped plans/instances must resolve to a real leaf. A missing or
+   * unknown category throws here, during the pre-write pass, so a null
+   * category_id can never be inserted for category-scoped rows. Null is
+   * allowed only for total scopes.
+   */
+  const resolveBudgetCategory = (
+    name: unknown,
+    scope: unknown,
+    label: string
+  ) => {
+    if (!isCategoryBudgetScope(scope)) return null
+    const value = typeof name === 'string' ? name.trim() : ''
+    if (!value) {
+      throw new Error(`${label}缺少分类，导入已中止`)
+    }
+    return resolve(value, 'expense')
+  }
+
+  const transactionResolutions = (archive.transactions ?? []).map(
+    (transaction: any) => ({
+      transaction,
+      resolution: resolve(
+        transaction.category,
+        categoryKindForType(transaction.type)
+      )
+    })
+  )
+  const planResolutions = (archive.plans ?? []).map((plan: any) => ({
+    plan,
+    resolution: resolveBudgetCategory(
+      plan.category,
+      plan.scope,
+      `预算计划 ${plan.id ?? ''}`.trim()
+    )
+  }))
+  const periodResolutions: {
+    snapshot: any
+    budgets: {
+      budget: any
+      resolution: ReturnType<typeof resolveImportCategory> | null
+    }[]
+  }[] = (archive.periods ?? []).map((snapshot: any) => ({
+      snapshot,
+      budgets: (snapshot.budgets ?? []).map(
+        (
+          budget: any
+        ): {
+          budget: any
+          resolution: ReturnType<typeof resolveImportCategory> | null
+        } => ({
+          budget,
+          resolution: resolveBudgetCategory(
+            budget.category,
+            budget.scope,
+            `预算分类 ${budget.id ?? ''}`.trim()
+          )
+        })
+      )
+    })
   )
 
-  const transactionRows = (archive.transactions ?? []).map((transaction) => ({
-    id: transaction.id,
-    household_id: householdId,
-    created_by: userId,
-    type: transaction.type,
-    amount_cents: transaction.amountCents,
-    category_id:
-      categoryMap.get(canonicalId(transaction.category ?? 'Others')) ?? null,
-    occurred_at: isoDateTime(new Date(transaction.occurredAt)),
-    occurred_on: `${transaction.occurredOn.year}-${String(
-      transaction.occurredOn.month
-    ).padStart(2, '0')}-${String(transaction.occurredOn.day).padStart(2, '0')}`,
-    note: transaction.note ?? '',
-    visibility: 'household',
-    created_at: isoDateTime(new Date(transaction.createdAt))
-  }))
+  const transactionRows = transactionResolutions.map(
+    ({ transaction, resolution }) => ({
+      id: transaction.id,
+      household_id: householdId,
+      created_by: userId,
+      type: transaction.type,
+      amount_cents: transaction.amountCents,
+      category_id: resolution.category?.id as string,
+      occurred_at: isoDateTime(new Date(transaction.occurredAt)),
+      occurred_on: `${transaction.occurredOn.year}-${String(
+        transaction.occurredOn.month
+      ).padStart(2, '0')}-${String(transaction.occurredOn.day).padStart(2, '0')}`,
+      note: transaction.note ?? '',
+      visibility: 'household',
+      created_at: isoDateTime(new Date(transaction.createdAt))
+    })
+  )
 
   let insertedTransactions = 0
   for (const batch of chunk(transactionRows, 200)) {
@@ -1212,13 +1468,11 @@ export const importArchive = async (
     insertedTransactions += (data ?? []).length
   }
 
-  const planRows = (archive.plans ?? []).map((plan) => ({
+  const planRows = planResolutions.map(({ plan, resolution }) => ({
     id: plan.id,
     household_id: householdId,
     scope: DB_SCOPE[plan.scope as BudgetScope] ?? plan.scope,
-    category_id: plan.category
-      ? categoryMap.get(canonicalId(plan.category)) ?? null
-      : null,
+    category_id: resolution?.category?.id ?? null,
     amount_cents: plan.amountCents,
     effective_from: `${plan.effectiveFrom.year}-${String(
       plan.effectiveFrom.month
@@ -1245,7 +1499,7 @@ export const importArchive = async (
   }
 
   let importedPeriods = 0
-  for (const snapshot of archive.periods ?? []) {
+  for (const { snapshot, budgets } of periodResolutions) {
     const period = snapshot.period
     const startDate = `${period.start.year}-${String(period.start.month).padStart(
       2,
@@ -1286,13 +1540,11 @@ export const importArchive = async (
       periodId = requireData(createdPeriod as { id: string } | null, periodError).id
     }
 
-    const rows = (snapshot.budgets ?? []).map((budget: any) => ({
+    const rows = budgets.map(({ budget, resolution }) => ({
       id: budget.id,
       period_id: periodId,
       scope: DB_SCOPE[budget.scope as BudgetScope] ?? budget.scope,
-      category_id: budget.category
-        ? categoryMap.get(canonicalId(budget.category)) ?? null
-        : null,
+      category_id: resolution?.category?.id ?? null,
       amount_cents: budget.amountCents,
       source_plan_id: budget.sourcePlanID ?? null
     }))
@@ -1307,26 +1559,7 @@ export const importArchive = async (
   return {
     transactions: insertedTransactions,
     plans: insertedPlans,
-    periods: importedPeriods
+    periods: importedPeriods,
+    fallbacks
   }
-}
-
-export const categorySpendingFrom = (
-  transactions: TransactionRecord[]
-): { name: string; cents: number }[] => {
-  const totals = new Map<string, number>()
-
-  for (const transaction of transactions) {
-    if (transaction.type !== 'expense' && transaction.type !== 'refund') continue
-    const key = canonicalId(transaction.category)
-    totals.set(
-      key,
-      (totals.get(key) ?? 0) + expenseSideAmount(transaction)
-    )
-  }
-
-  return [...totals.entries()]
-    .filter(([, cents]) => cents > 0)
-    .map(([name, cents]) => ({ name, cents }))
-    .sort((left, right) => right.cents - left.cents)
 }

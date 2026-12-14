@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import {
   categoryBudgets as categoryBudgetList,
+  categoryKey,
   monthlyTotal,
   projectWithSpending,
   spendingIndex,
@@ -8,7 +9,14 @@ import {
   type BudgetCycleSettings,
   type TransactionRecord
 } from '../lib/budget'
-import type { MonthData, Household } from '../lib/data'
+import type { MonthData, Household, CategoryRow } from '../lib/data'
+import {
+  buildCategoryTree,
+  categoryDisplayName,
+  categoryIcon,
+  categoryPath,
+  isLegacyParent
+} from '../lib/categoryTree'
 import {
   daysBetween,
   money,
@@ -19,18 +27,32 @@ import {
   shortDateLabel,
   type LocalDate
 } from '../lib/date'
-import {
-  canonicalId,
-  definitionFor,
-  displayName,
-  emojiFor
-} from '../lib/categories'
+import { canonicalId, displayName, emojiFor } from '../lib/categories'
 import { netExpenseCents, sumByType } from '../lib/aggregate'
 import {
   groupTransactionsByDay,
   transactionTimeLabel
 } from '../lib/transactions'
 import { ChevronLeft, ChevronRight, PlusIcon } from './Icons'
+
+interface CategoryBudgetEntry {
+  budget: Budget
+  category: CategoryRow | null
+  rollover: import('../lib/data').CategoryRollover | undefined
+  availableCents: number
+  projectionValue: ReturnType<typeof projectWithSpending>
+  ratio: number
+  carryover: number
+  annualRemaining: number
+}
+
+interface CategoryBudgetGroup {
+  parent: CategoryRow | null
+  label: string
+  rows: CategoryBudgetEntry[]
+  subtotalSpent: number
+  subtotalAvailable: number
+}
 
 interface HomeProps {
   household: Household
@@ -100,27 +122,29 @@ export default function Home({
     () => sumByType(monthData.transactions, 'income'),
     [monthData.transactions]
   )
-  const categories = useMemo(
-    () =>
-      categoryBudgetList(monthData.monthly)
-        .filter((budget) => Boolean(budget.category) && budget.amountCents > 0)
-        .sort((left, right) => {
-          // Largest category budgets first; the fixed-height scroll box shows
-          // the top rows without pushing the transaction list far down.
-          if (left.amountCents !== right.amountCents) {
-            return right.amountCents - left.amountCents
-          }
-          const leftOrder = definitionFor(left.category ?? '')?.sortOrder ?? 999
-          const rightOrder = definitionFor(right.category ?? '')?.sortOrder ?? 999
-          return leftOrder - rightOrder
-        }),
-    [monthData.monthly]
+  const tree = useMemo(
+    () => buildCategoryTree(monthData.categories),
+    [monthData.categories]
   )
-  const categoryRows = useMemo(
-    () =>
-      categories.map((budget) => {
+  // Group leaf budgets under their parent heading. Parent rows are never
+  // budgeted; the heading subtotal is derived and read-only.
+  const categoryGroups = useMemo<CategoryBudgetGroup[]>(() => {
+    const entries: CategoryBudgetEntry[] = categoryBudgetList(monthData.monthly)
+      .filter(
+        (budget) =>
+          Boolean(budget.categoryId || budget.category) && budget.amountCents > 0
+      )
+      .map((budget) => {
+        const category =
+          (budget.categoryId ? tree.byId.get(budget.categoryId) : null) ??
+          tree.rows.find(
+            (row) => row.name === canonicalId(budget.category ?? '')
+          ) ??
+          null
         const rollover =
-          monthData.rollovers?.[canonicalId(budget.category ?? '')]
+          monthData.rollovers?.[
+            categoryKey(budget.categoryId, budget.category)
+          ]
         const availableCents = Math.max(
           0,
           rollover?.monthlyAvailableCents ?? budget.amountCents
@@ -135,6 +159,7 @@ export default function Home({
             : 0
         return {
           budget,
+          category,
           rollover,
           availableCents,
           projectionValue,
@@ -142,9 +167,51 @@ export default function Home({
           carryover: rollover?.carryoverCents ?? 0,
           annualRemaining: rollover?.annualRemainingCents ?? 0
         }
-      }),
-    [categories, monthData.rollovers, spending]
-  )
+      })
+
+    const groups = new Map<string, CategoryBudgetGroup>()
+    for (const entry of entries) {
+      const parent = entry.category?.parent_id
+        ? tree.byId.get(entry.category.parent_id) ?? null
+        : null
+      const key = parent?.id ?? '__unknown__'
+      const group =
+        groups.get(key) ??
+        ({
+          parent,
+          label: parent ? categoryDisplayName(parent) : '其他',
+          rows: [],
+          subtotalSpent: 0,
+          subtotalAvailable: 0
+        } satisfies CategoryBudgetGroup)
+      group.rows.push(entry)
+      group.subtotalSpent += entry.projectionValue.spentCents
+      group.subtotalAvailable += entry.availableCents
+      groups.set(key, group)
+    }
+
+    for (const group of groups.values()) {
+      group.rows.sort((left, right) => {
+        if (left.budget.amountCents !== right.budget.amountCents) {
+          return right.budget.amountCents - left.budget.amountCents
+        }
+        return (
+          (left.category?.sort_order ?? 999) -
+          (right.category?.sort_order ?? 999)
+        )
+      })
+    }
+
+    return [...groups.values()].sort((left, right) => {
+      const leftLegacy = left.parent ? isLegacyParent(left.parent) : false
+      const rightLegacy = right.parent ? isLegacyParent(right.parent) : false
+      if (leftLegacy !== rightLegacy) return leftLegacy ? 1 : -1
+      const leftOrder = left.parent?.sort_order ?? 999
+      const rightOrder = right.parent?.sort_order ?? 999
+      if (leftOrder !== rightOrder) return leftOrder - rightOrder
+      return left.label.localeCompare(right.label, 'zh-CN')
+    })
+  }, [monthData.monthly, monthData.rollovers, spending, tree])
   const daysLeft = useMemo(
     () =>
       period && isCurrent
@@ -292,76 +359,105 @@ export default function Home({
         </button>
       </div>
 
-      {categoryRows.length > 0 && (
+      {categoryGroups.length > 0 && (
         <section className="panel">
           <div className="section-heading">
             <h2 className="section-title">分类预算</h2>
             <span className="section-hint">
-              {categoryRows.length} 项
-              {categoryRows.length > 5 ? ' · 上下滑动' : ' · 按金额排序'}
+              {categoryGroups.reduce(
+                (total, group) => total + group.rows.length,
+                0
+              )}{' '}
+              项 · 上下滑动
             </span>
           </div>
           <div
             className="category-budget-list"
             tabIndex={0}
-            aria-label="分类预算列表，可上下滑动查看"
+            aria-label="分类预算列表，按父分类分组，可上下滑动查看"
           >
-            {categoryRows.map(
-              ({
-                budget,
-                rollover,
-                availableCents,
-                projectionValue,
-                ratio,
-                carryover,
-                annualRemaining
-              }) => (
-                <button
-                  type="button"
-                  className="category-budget-row"
-                  key={budget.id}
-                  onClick={() => onOpenCategory(budget)}
-                  aria-label={`查看${displayName(
-                    budget.category ?? ''
-                  )}明细`}
-                >
-                  <span className="emoji-bubble">
-                    {emojiFor(budget.category ?? '')}
+            {categoryGroups.map((group) => (
+              <div className="category-budget-group" key={group.parent?.id ?? group.label}>
+                <div className="category-budget-parent">
+                  <span>
+                    {group.parent ? categoryIcon(group.parent) : '🏷️'}{' '}
+                    {group.label}
+                    {group.parent && isLegacyParent(group.parent)
+                      ? '（历史）'
+                      : ''}
                   </span>
-                  <div className="category-budget-body">
-                    <div className="category-budget-line">
-                      <span>{displayName(budget.category ?? '')}</span>
-                      <span className="muted">
-                        {moneyWithSign(projectionValue.spentCents)} / ¥
-                        {money(availableCents)}
+                  <span className="muted small">
+                    {moneyWithSign(group.subtotalSpent)} / ¥
+                    {money(group.subtotalAvailable)}
+                  </span>
+                </div>
+                {group.rows.map(
+                  ({
+                    budget,
+                    category,
+                    rollover,
+                    availableCents,
+                    projectionValue,
+                    ratio,
+                    carryover,
+                    annualRemaining
+                  }) => (
+                    <button
+                      type="button"
+                      className="category-budget-row"
+                      key={budget.id}
+                      onClick={() => onOpenCategory(budget)}
+                      aria-label={`查看${
+                        category
+                          ? categoryDisplayName(category)
+                          : displayName(budget.category ?? '')
+                      }明细`}
+                    >
+                      <span className="emoji-bubble">
+                        {category
+                          ? categoryIcon(category)
+                          : emojiFor(budget.category ?? '')}
                       </span>
-                    </div>
-                    <div className="progress-track small">
-                      <div
-                        className={`progress-fill status-${projectionValue.status}`}
-                        style={{ width: `${ratio * 100}%` }}
-                      />
-                    </div>
-                    {rollover && (
-                      <div
-                        className={`category-budget-rollover ${
-                          carryover < 0 || annualRemaining < 0
-                            ? 'negative'
-                            : ''
-                        }`}
-                      >
-                        结转 {carryover >= 0 ? '+' : '-'}¥
-                        {money(Math.abs(carryover))} ·{' '}
-                        {annualRemaining >= 0
-                          ? `年度剩 ¥${money(annualRemaining)}`
-                          : `年度超 ¥${money(-annualRemaining)}`}
+                      <div className="category-budget-body">
+                        <div className="category-budget-line">
+                          <span>
+                            {category
+                              ? categoryDisplayName(category)
+                              : displayName(budget.category ?? '')}
+                          </span>
+                          <span className="muted">
+                            {moneyWithSign(projectionValue.spentCents)} / ¥
+                            {money(availableCents)}
+                          </span>
+                        </div>
+                        <div className="progress-track small">
+                          <div
+                            className={`progress-fill status-${projectionValue.status}`}
+                            style={{ width: `${ratio * 100}%` }}
+                          />
+                        </div>
+                        {rollover && (
+                          <div
+                            className={`category-budget-rollover ${
+                              carryover < 0 || annualRemaining < 0
+                                ? 'negative'
+                                : ''
+                            }`}
+                          >
+                            结转 {carryover >= 0 ? '+' : '-'}¥
+                            {money(Math.abs(carryover))} ·{' '}
+                            {annualRemaining >= 0
+                              ? `年度剩 ¥${money(annualRemaining)}`
+                              : `年度超 ¥${money(-annualRemaining)}`}
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                  <span className="row-chevron">›</span>
-                </button>
-              )
-            )}
+                      <span className="row-chevron">›</span>
+                    </button>
+                  )
+                )}
+              </div>
+            ))}
           </div>
         </section>
       )}
@@ -394,13 +490,22 @@ export default function Home({
                     const transfer = transaction.type === 'transfer'
                     const positive =
                       transaction.type === 'income' || refund
+                    const categoryRow = transaction.categoryId
+                      ? tree.byId.get(transaction.categoryId) ?? null
+                      : null
                     const content = (
                       <>
                         <span className="emoji-bubble">
-                          {emojiFor(transaction.category)}
+                          {categoryRow
+                            ? categoryIcon(categoryRow)
+                            : emojiFor(transaction.category)}
                         </span>
                         <div className="transaction-main">
-                          <span>{displayName(transaction.category)}</span>
+                          <span>
+                            {categoryRow
+                              ? categoryPath(tree, categoryRow)
+                              : displayName(transaction.category)}
+                          </span>
                           <span className="muted small">
                             {transactionTimeLabel(transaction.occurredAt)}
                             {transaction.createdBy &&

@@ -1,20 +1,27 @@
-import { useMemo, useState } from 'react'
-import {
-  canonicalId,
-  categoriesForKind as builtInForKind,
-  categoryOptions,
-  colorFor,
-  displayName,
-  emojiFor,
-  type CategoryDefinition,
-  type CategoryKind
-} from '../lib/categories'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { CategoryKind } from '../lib/categories'
 import type { CategoryRow } from '../lib/data'
 import type {
   TransactionInput,
   TransactionRecord,
   TransactionType
 } from '../lib/budget'
+import {
+  buildCategoryTree,
+  categoryDisplayName,
+  categoryIcon,
+  categoryPath,
+  isLegacyLeaf,
+  selectableGroups,
+  selectableLeaves,
+  type CategoryTree
+} from '../lib/categoryTree'
+import {
+  prunePins,
+  readPins,
+  togglePin,
+  writePins
+} from '../lib/categoryPins'
 import {
   centsFromInput,
   isoDate,
@@ -26,6 +33,8 @@ import {
 interface TransactionFormProps {
   title: string
   categories: CategoryRow[]
+  userId: string
+  householdId: string
   /** Present when editing an existing transaction. */
   initial?: TransactionRecord
   onSave: (input: TransactionInput) => Promise<void>
@@ -41,57 +50,103 @@ interface TypeOption {
 const kindForType = (type: TransactionType): CategoryKind =>
   type === 'income' ? 'income' : 'expense'
 
+const fallbackId = (tree: CategoryTree, kind: CategoryKind): string =>
+  selectableLeaves(tree, kind)[0]?.id ?? ''
+
 /**
- * Shared add/edit transaction form. Refunds offset an expense and use the
- * expense category set; transfers keep their own category (including custom or
- * imported categories that are not in the built-in list). The form never resets
- * an existing refund/transfer category on open.
+ * Shared add/edit transaction form. Categories are selected by UUID from the
+ * two-level tree; parents are headings only. The form never creates a category
+ * and never silently swaps an existing legacy category for a template leaf.
  */
 export default function TransactionForm({
   title,
   categories,
+  userId,
+  householdId,
   initial,
   onSave,
   onDelete,
   onClose
 }: TransactionFormProps) {
+  const tree = useMemo(() => buildCategoryTree(categories), [categories])
   const [type, setType] = useState<TransactionType>(initial?.type ?? 'expense')
   const [amount, setAmount] = useState(
     initial ? money(initial.amountCents) : ''
   )
-  const [category, setCategory] = useState(() =>
-    initial
-      ? canonicalId(initial.category) || builtInForKind('expense')[0]?.id || 'Others'
-      : builtInForKind('expense')[0]?.id ?? 'Others'
-  )
+  const [categoryId, setCategoryId] = useState(() => {
+    if (initial?.categoryId && tree.byId.has(initial.categoryId)) {
+      return initial.categoryId
+    }
+    // Cache/legacy records may only carry a name.
+    const canonical = (initial?.category ?? '').trim()
+    const match = tree.rows.find(
+      (row) =>
+        Boolean(row.parent_id) &&
+        row.kind === kindForType(initial?.type ?? 'expense') &&
+        (row.name === canonical ||
+          (row.display_name ?? '').trim() === canonical)
+    )
+    return (
+      match?.id ??
+      tree.leaves.find(
+        (row) =>
+          row.kind === kindForType(initial?.type ?? 'expense') &&
+          row.name === canonical
+      )?.id ??
+      fallbackId(tree, kindForType(initial?.type ?? 'expense'))
+    )
+  })
   const [note, setNote] = useState(initial?.note ?? '')
   const [dateValue, setDateValue] = useState(
     isoDate(initial?.occurredOn ?? todayLocal())
   )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [pins, setPins] = useState<string[]>(() =>
+    readPins(userId, householdId)
+  )
 
   const kind = kindForType(type)
+  const leaves = useMemo(() => selectableLeaves(tree, kind), [tree, kind])
+  const groups = useMemo(() => selectableGroups(tree, kind), [tree, kind])
+  const originalCategoryId = useMemo(() => {
+    if (initial?.categoryId) return initial.categoryId
+    const name = (initial?.category ?? '').trim()
+    if (!name) return null
+    return (
+      tree.rows.find(
+        (row) =>
+          Boolean(row.parent_id) &&
+          (row.name === name || (row.display_name ?? '').trim() === name)
+      )?.id ?? null
+    )
+  }, [initial, tree])
+  const current = tree.byId.get(categoryId) ?? null
+  const currentIsLegacy = current ? isLegacyLeaf(tree, current) : false
+  const keepLegacy = Boolean(
+    current &&
+      currentIsLegacy &&
+      originalCategoryId === current.id &&
+      current.kind === kind
+  )
 
-  const options = useMemo<CategoryDefinition[]>(() => {
-    const base = categoryOptions(categories, kind)
-    // Keep an existing custom/imported category visible instead of silently
-    // replacing it with the first built-in option.
-    if (category && !base.some((option) => option.id === category)) {
-      return [
-        ...base,
-        {
-          id: category,
-          displayName: displayName(category),
-          kind,
-          emoji: emojiFor(category),
-          colorHex: colorFor(category),
-          sortOrder: 1000
-        }
-      ]
+  const pinnedLeaves = useMemo(
+    () =>
+      prunePins(pins, tree)
+        .map((id) => tree.byId.get(id))
+        .filter((row): row is CategoryRow => Boolean(row && row.kind === kind)),
+    [pins, tree, kind]
+  )
+
+  useEffect(() => {
+    // Never wipe stored pins while the category tree is still empty/loading.
+    if (tree.rows.length === 0) return
+    const pruned = prunePins(pins, tree)
+    if (pruned.join('|') !== pins.join('|')) {
+      setPins(pruned)
+      writePins(userId, householdId, pruned)
     }
-    return base
-  }, [categories, kind, category])
+  }, [pins, tree, userId, householdId])
 
   const typeOptions = useMemo<TypeOption[]>(() => {
     const list: TypeOption[] = [
@@ -110,11 +165,34 @@ export default function TransactionForm({
   const changeType = (next: TransactionType) => {
     setType(next)
     const nextKind = kindForType(next)
-    const nextOptions = categoryOptions(categories, nextKind)
-    // Preserve the current category when it belongs to the next kind;
-    // otherwise fall back to the first option (explicit user action only).
-    if (!nextOptions.some((option) => option.id === category)) {
-      setCategory(nextOptions[0]?.id ?? 'Others')
+    const nextLeaves = selectableLeaves(tree, nextKind)
+    const row = tree.byId.get(categoryId)
+    const preserveLegacy = Boolean(
+      row &&
+        row.kind === nextKind &&
+        originalCategoryId === row.id &&
+        isLegacyLeaf(tree, row)
+    )
+    if (
+      !row ||
+      row.kind !== nextKind ||
+      row.archived_at ||
+      (isLegacyLeaf(tree, row) && !preserveLegacy)
+    ) {
+      setCategoryId(nextLeaves[0]?.id ?? '')
+    }
+  }
+
+  const togglePinned = (id: string) => {
+    const result = togglePin(pins, id, tree)
+    if (!result.changed && result.reason === 'limit') {
+      setError('最多置顶 8 个常用分类')
+      return
+    }
+    if (result.changed) {
+      setPins(result.pins)
+      writePins(userId, householdId, result.pins)
+      setError(null)
     }
   }
 
@@ -129,8 +207,13 @@ export default function TransactionForm({
       setError('请选择有效日期')
       return
     }
-    if (!category) {
+    if (!categoryId) {
       setError('请选择分类')
+      return
+    }
+    // A legacy category is only allowed when it is the original unchanged one.
+    if (currentIsLegacy && !keepLegacy) {
+      setError('历史分类仅用于保留旧记录，请选择新的二级分类')
       return
     }
     setBusy(true)
@@ -139,7 +222,7 @@ export default function TransactionForm({
       await onSave({
         type,
         amountCents: cents,
-        category,
+        categoryId,
         note: note.trim(),
         occurredOn
       })
@@ -192,27 +275,72 @@ export default function TransactionForm({
             ))}
           </div>
 
-          <div className="category-grid edit-category-grid">
-            {options.map((option) => (
-              <button
-                key={option.id}
-                className={`category-tile ${
-                  category === option.id ? 'selected' : ''
-                }`}
-                onClick={() => setCategory(option.id)}
-              >
-                <span
-                  className="emoji-bubble large"
-                  style={{ background: option.colorHex }}
-                >
-                  {option.emoji}
-                </span>
-                <span className="category-tile-name">
-                  {option.displayName}
-                </span>
-              </button>
-            ))}
-          </div>
+          {current && (
+            <p className="picker-selected">
+              已选：{categoryPath(tree, current)}
+              {currentIsLegacy ? '（历史分类）' : ''}
+            </p>
+          )}
+
+          {pinnedLeaves.length > 0 && (
+            <section className="picker-section">
+              <span className="picker-heading">常用</span>
+              <div className="category-grid compact">
+                {pinnedLeaves.map((leaf) => (
+                  <CategoryTile
+                    key={leaf.id}
+                    row={leaf}
+                    selected={leaf.id === categoryId}
+                    pinned
+                    onSelect={() => setCategoryId(leaf.id)}
+                    onTogglePin={() => togglePinned(leaf.id)}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {keepLegacy && current && (
+            <section className="picker-section">
+              <span className="picker-heading">历史分类</span>
+              <div className="category-grid compact">
+                <CategoryTile
+                  row={current}
+                  selected
+                  pinned={false}
+                  onSelect={() => undefined}
+                  onTogglePin={() => undefined}
+                />
+              </div>
+            </section>
+          )}
+
+          {groups.map((group) => (
+            <section className="picker-section" key={group.parent.id}>
+              <span className="picker-heading">
+                <span aria-hidden="true">{categoryIcon(group.parent)}</span>{' '}
+                {categoryDisplayName(group.parent)}
+              </span>
+              <div className="category-grid compact">
+                {group.leaves.map((leaf) => (
+                  <CategoryTile
+                    key={leaf.id}
+                    row={leaf}
+                    selected={leaf.id === categoryId}
+                    pinned={pins.includes(leaf.id)}
+                    onSelect={() => setCategoryId(leaf.id)}
+                    onTogglePin={() => togglePinned(leaf.id)}
+                  />
+                ))}
+              </div>
+            </section>
+          ))}
+
+          {leaves.length === 0 && (
+            <p className="muted small">
+              还没有可选分类，请让所有者/管理员先在分类管理中添加。
+            </p>
+          )}
         </div>
 
         <div className="edit-sheet">
@@ -257,6 +385,91 @@ export default function TransactionForm({
           {error && <div className="alert error">{error}</div>}
         </div>
       </div>
+    </div>
+  )
+}
+
+function CategoryTile({
+  row,
+  selected,
+  pinned,
+  onSelect,
+  onTogglePin
+}: {
+  row: CategoryRow
+  selected: boolean
+  pinned: boolean
+  onSelect: () => void
+  onTogglePin: () => void
+}) {
+  const timer = useRef<number | null>(null)
+  const suppressClick = useRef(false)
+
+  const clearTimer = () => {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current)
+      timer.current = null
+    }
+  }
+
+  const startLongPress = () => {
+    clearTimer()
+    suppressClick.current = false
+    timer.current = window.setTimeout(() => {
+      suppressClick.current = true
+      onTogglePin()
+    }, 500)
+  }
+
+  return (
+    <div
+      className={`category-tile ${selected ? 'selected' : ''}`}
+      role="button"
+      tabIndex={0}
+      aria-pressed={selected}
+      onPointerDown={startLongPress}
+      onPointerUp={clearTimer}
+      onPointerLeave={clearTimer}
+      onPointerCancel={clearTimer}
+      onContextMenu={(event) => {
+        event.preventDefault()
+        onTogglePin()
+      }}
+      onClick={() => {
+        if (suppressClick.current) {
+          suppressClick.current = false
+          return
+        }
+        onSelect()
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onSelect()
+        }
+      }}
+    >
+      <span
+        className="emoji-bubble large"
+        style={{ background: row.color || '#E8E8D8' }}
+      >
+        {categoryIcon(row)}
+      </span>
+      <span className="category-tile-name">
+        {categoryDisplayName(row)}
+      </span>
+      <button
+        type="button"
+        className={`pin-button ${pinned ? 'pinned' : ''}`}
+        aria-label={pinned ? '取消常用' : '设为常用'}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation()
+          onTogglePin()
+        }}
+      >
+        {pinned ? '★' : '☆'}
+      </button>
     </div>
   )
 }

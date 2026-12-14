@@ -4,12 +4,16 @@ import TransactionForm from './TransactionForm'
 
 interface AddTransactionProps {
   categories: CategoryRow[]
+  userId: string
+  householdId: string
   onSave: (input: TransactionInput) => Promise<void>
   onClose: () => void
 }
 
 export default function AddTransaction({
   categories,
+  userId,
+  householdId,
   onSave,
   onClose
 }: AddTransactionProps) {
@@ -17,6 +21,8 @@ export default function AddTransaction({
     <TransactionForm
       title="记一笔"
       categories={categories}
+      userId={userId}
+      householdId={householdId}
       onSave={onSave}
       onClose={onClose}
     />

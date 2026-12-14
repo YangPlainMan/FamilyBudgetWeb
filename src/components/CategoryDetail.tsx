@@ -1,16 +1,18 @@
 import { useMemo } from 'react'
-import {
-  canonicalId,
-  displayName,
-  emojiFor
-} from '../lib/categories'
+import { canonicalId, displayName, emojiFor } from '../lib/categories'
 import {
   projectWithSpending,
   spendingIndex,
   type Budget,
   type TransactionRecord
 } from '../lib/budget'
-import type { CategoryRollover } from '../lib/data'
+import {
+  buildCategoryTree,
+  categoryDisplayName,
+  categoryIcon,
+  categoryPath
+} from '../lib/categoryTree'
+import type { CategoryRollover, CategoryRow } from '../lib/data'
 import { netExpenseCents } from '../lib/aggregate'
 import {
   money,
@@ -28,6 +30,7 @@ import { CloseIcon } from './Icons'
 interface CategoryDetailProps {
   budget: Budget
   transactions: TransactionRecord[]
+  categories: CategoryRow[]
   memberNames: Record<string, string>
   rollover?: CategoryRollover | null
   canEditTransaction: (transaction: TransactionRecord) => boolean
@@ -38,22 +41,30 @@ interface CategoryDetailProps {
 export default function CategoryDetail({
   budget,
   transactions,
+  categories,
   memberNames,
   rollover,
   canEditTransaction,
   onEditTransaction,
   onClose
 }: CategoryDetailProps) {
-  const category = budget.category ?? ''
-  const categoryKey = canonicalId(category)
+  const tree = useMemo(() => buildCategoryTree(categories), [categories])
+  const categoryName = budget.category ?? ''
+  const categoryRow =
+    (budget.categoryId ? tree.byId.get(budget.categoryId) : null) ??
+    tree.rows.find((row) => row.name === canonicalId(categoryName)) ??
+    null
+  const categoryKey = budget.categoryId ?? canonicalId(categoryName)
   const items = useMemo(
     () =>
       transactions.filter(
         (transaction) =>
           (transaction.type === 'expense' || transaction.type === 'refund') &&
-          canonicalId(transaction.category) === categoryKey
+          (budget.categoryId
+            ? transaction.categoryId === budget.categoryId
+            : canonicalId(transaction.category) === categoryKey)
       ),
-    [transactions, categoryKey]
+    [transactions, budget.categoryId, categoryKey]
   )
   const groups = useMemo(() => groupTransactionsByDay(items), [items])
   const monthlyAvailable = Math.max(
@@ -95,9 +106,15 @@ export default function CategoryDetail({
       <div className="modal-body">
         <section className="panel detail-summary-panel">
           <div className="detail-summary-head">
-            <span className="emoji-bubble large">{emojiFor(category)}</span>
+            <span className="emoji-bubble large">
+              {categoryRow ? categoryIcon(categoryRow) : emojiFor(categoryName)}
+            </span>
             <div className="detail-summary-title">
-              <h2>{displayName(category)}</h2>
+              <h2>
+                {categoryRow
+                  ? categoryPath(tree, categoryRow)
+                  : displayName(categoryName)}
+              </h2>
               <p className="muted small">
                 {monthTitle(budget.period.start)} · {items.length} 笔
               </p>
@@ -160,15 +177,22 @@ export default function CategoryDetail({
                         ? memberNames[transaction.createdBy]
                         : ''
                       const editable = canEditTransaction(transaction)
+                      const row = transaction.categoryId
+                        ? tree.byId.get(transaction.categoryId) ?? null
+                        : null
                       const content = (
                         <>
                           <span className="emoji-bubble">
-                            {emojiFor(transaction.category)}
+                            {row
+                              ? categoryIcon(row)
+                              : emojiFor(transaction.category)}
                           </span>
                           <div className="transaction-main">
                             <span>
                               {transaction.note ||
-                                displayName(transaction.category)}
+                                (row
+                                  ? categoryPath(tree, row)
+                                  : displayName(transaction.category))}
                             </span>
                             <span className="muted small">
                               {transactionTimeLabel(transaction.occurredAt)}

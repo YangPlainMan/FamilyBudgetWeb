@@ -1,22 +1,49 @@
 import { useMemo, useState } from 'react'
-import { categorySpendingFrom } from '../lib/data'
+import {
+  buildCategoryTree,
+  categorySpendingByParent
+} from '../lib/categoryTree'
+import type { CategoryRow } from '../lib/data'
 import { netExpenseCents } from '../lib/aggregate'
-import { moneyWithSign } from '../lib/date'
+import { money, moneyWithSign } from '../lib/date'
 import type { TransactionRecord } from '../lib/budget'
 import { SpendingBarChart, SpendingPieChart } from './Charts'
 import { CloseIcon } from './Icons'
 
 interface StatsProps {
   transactions: TransactionRecord[]
+  categories: CategoryRow[]
   title: string
   onClose: () => void
 }
 
-export default function Stats({ transactions, title, onClose }: StatsProps) {
+export default function Stats({
+  transactions,
+  categories,
+  title,
+  onClose
+}: StatsProps) {
   const [chart, setChart] = useState<'bar' | 'pie'>('bar')
+  const tree = useMemo(() => buildCategoryTree(categories), [categories])
+  // Chart items are parents; each parent is the net expense rollup of its
+  // descendant leaves. Transactions without a taxonomy match fall under 其他.
   const items = useMemo(
-    () => categorySpendingFrom(transactions),
-    [transactions]
+    () =>
+      categorySpendingByParent(transactions, tree)
+        .filter((item) => item.cents > 0)
+        .map((item) => ({
+          name: item.key,
+          label: item.label,
+          cents: item.cents,
+          emoji: item.emoji,
+          color: item.color,
+          children: item.children.map((child) => ({
+            categoryId: child.categoryId,
+            label: child.label,
+            cents: child.cents
+          }))
+        })),
+    [transactions, tree]
   )
   // Same net definition as Home and the expense detail: expense - refund.
   const total = useMemo(
@@ -61,7 +88,33 @@ export default function Stats({ transactions, title, onClose }: StatsProps) {
             {chart === 'bar' ? (
               <SpendingBarChart items={items} total={total} />
             ) : (
-              <SpendingPieChart items={items} total={total} />
+              <>
+                <SpendingPieChart items={items} total={total} />
+                <div className="stats-child-detail">
+                  {items.map((item) => (
+                    <div className="stats-child-group" key={item.name}>
+                      <div className="stats-child-parent">
+                        <span>{item.label}</span>
+                        <span>¥{money(item.cents)}</span>
+                      </div>
+                      {item.children
+                        .filter((child) => child.cents !== 0)
+                        .map((child) => (
+                          <div
+                            className="stats-child-row"
+                            key={
+                              child.categoryId ??
+                              `${item.name}:${child.label}`
+                            }
+                          >
+                            <span>{child.label}</span>
+                            <span>{moneyWithSign(child.cents)}</span>
+                          </div>
+                        ))}
+                    </div>
+                  ))}
+                </div>
+              </>
             )}
           </>
         )}

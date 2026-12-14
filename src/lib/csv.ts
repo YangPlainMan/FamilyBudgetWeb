@@ -44,6 +44,11 @@ const csvField = (value: string) =>
  * - income    -> Income, positive amount
  * - refund    -> Expenditure, negative amount (offsets an expense)
  * - transfer  -> Transfer, positive amount (internal movement)
+ *
+ * The Type column carries the category's stable internal name as stored in
+ * `categories.name` (for example `__tpl.leaf.home-cooking`). Import resolves
+ * that internal name first, so re-importing an export is lossless. External
+ * CSVs may still use built-in aliases or legacy display names.
  */
 export const transactionsToExternalCsv = (
   transactions: CsvExportTransaction[]

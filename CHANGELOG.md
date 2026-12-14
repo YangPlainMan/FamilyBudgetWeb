@@ -2,6 +2,89 @@
 
 > 每次更新都记录：**问题 / 原因 / 处理 / 验证 / 提交**，方便在 GitHub 上直接看懂改动逻辑。
 
+## 2026-12-14 · 两级分类树与共享分类模板
+
+### 问题
+
+- 分类只有扁平列表，无法表达「餐饮 → 在家做饭 / 外出吃饭」这类父子关系；
+- 预算只能挂在一个混合了父子和历史名称的扁平分类上，无法按父分类汇总；
+- 分类名称既是显示名又是运行时身份，用户改名/导入别名可能把不同分类合并；
+- 历史分类没有只读归属，迁移后容易被误改或误选；
+- 没有分类管理入口，所有者/管理员无法新增、改名、排序、归档；
+- 记账分类选择没有常用分类，常用项每次都要翻找；
+- 统计图表按旧内建分类/名称聚合，无法做父级 rollup；
+- 新家庭仍写入 22 个扁平内建分类，与两级模板不一致。
+
+### 原因
+
+- 原 `categories` 只有 `name/kind/icon`，前端用 `canonicalId` 把显示名、别名、
+  内建 id 全部映射到同一个字符串 key；
+- 预算和结转也沿用该字符串 key，未使用分类 UUID；
+- 导入通过 `ensureCategories` 直接补建分类，无法保证不创建/不合并；
+- 没有迁移把历史分类放入只读桶，也没有数据库层父子约束/触发器；
+- 选择器只渲染 `categoryOptions` 扁平网格。
+
+### 处理
+
+- 新增 `supabase/migrations/0009_category_tree.sql`（未执行）：
+  - 增加 `parent_id/display_name/color/sort_order/archived_at`；
+  - 兼容已有 22 个内建分类回填中文显示名/颜色/排序；
+  - 只为「尚未迁移」的已有家庭（没有 `__tpl.*` / `__system.*` 行）创建
+    `__system.legacy.expense/income`「未细分」只读父级，把迁移前根分类原样挂入，
+    不改 UUID/name/流水/预算外键；`__custom.*` 根分类永不重挂；
+  - 重复执行时跳过已迁移家庭（包括首次执行后新建的家庭），不会把用户后来
+    创建的父分类移进「未细分」；模板插入只补缺失
+    `(household_id, name)`，不覆盖改名/归档；
+  - 提供 `seed_default_categories(uuid)` RPC，校验 owner/admin；
+  - 重置 `categories` RLS，新增 `categories_tree_guard` 触发器；
+  - `categories` 加入 Realtime publication；
+  - 头部提供列/约束/索引/策略/函数签名/null 计数和迁移前后指纹查询。
+- 新增纯函数模块：
+  - `src/lib/categoryTemplate.ts`：模板、历史桶前缀、emoji/颜色预设；
+  - `src/lib/categoryTree.ts`：建树、父子/路径/active leaves、历史分组、
+    导入名称解析、父级净支出 rollup；
+  - `src/lib/categoryPins.ts`：本机常用分类校验/裁剪/切换/退出清理。
+- 运行时身份改为 UUID：
+  - `CategoryRow` 增加新字段；
+  - `Budget/BudgetPlan/TransactionRecord` 增加 `categoryId`；
+  - 结转、统计、预算投影、分类明细按 `categoryId`，字符串 canonical 仅作旧数据兜底。
+- 新家庭创建改调 `seed_default_categories`，不再写扁平内建分类。
+- 记账/编辑选择器改为「常用 + 父分类分组二级分类」，支持长按/星标置顶；
+  历史流水保持原历史分类，切换时只提供 active 非历史分类。
+- 新增懒加载 `CategorySettings`：父/子新增、改名、emoji/颜色、上下移、
+  归档/恢复、应用推荐分类、只读「未细分」；无硬删除。
+- 首页预算按父分类分组，父级小计只读，历史组置底，保留固定高度内滚动；
+  统计图表项改为父分类并展示子分类明细。
+- 预算设置只给 active 非历史二级分类输入；历史/归档预算只读但继续计入合计/校验/保存。
+  保存时只替换总额和可编辑二级分类的计划/当月实例；
+  历史/归档二级分类的 active 计划、生效日、金额和当月实例原样保留，不再
+  “全部停用 + 全量删除重建”。
+- 导入解析顺序固定为内部名 → 显示名 → 内建/历史别名 → 精确历史名 →
+  其他/其他收入；全部预算分类先解析，失败则写库前整体中止；回退数量在数据页提示。
+  `monthlyCategory` 计划/实例缺少分类名时直接报错中止，绝不写入
+  `category_id = null` 的分类预算；null 仅允许总额行。
+- 自有 CSV `Type` 列改为稳定内部名；JSON/CSV 往返不丢分类。
+- 缓存版本升到 v2；订阅 `categories` Realtime；显式退出清理本机置顶。
+
+### 验证
+
+```text
+npm run build    -> 成功（tsc --noEmit + vite build + 404）
+npm test         -> 13 files / 58 tests passed
+git diff --check -> 通过
+```
+
+- 单测覆盖：建树/深度/跨家庭/跨 kind、模板完整性、模板与迁移 SQL 对齐、
+  父级净支出 rollup、导入解析与回退、分类预算缺分类时写库前中止、
+  置顶校验/顺序/裁剪、UUID 结转（新分类 vs 历史分类）。
+- 未验证（需要迁移/浏览器/真实数据）：Supabase 实际执行 RLS/trigger/RPC、
+  390px 视觉、PWA 离线、真实线上数据导入回环、迁移前后指纹。
+
+### 提交
+
+- 本轮提交位于 `feature/category-tree`；用户执行 `0009` 并核对指纹通过后，
+  才合并 `main` 部署。迁移完成前线上继续使用上一版本。
+
 ## 2026-12-14 · 性能加固、数据一致性与退款/转账
 
 ### 问题

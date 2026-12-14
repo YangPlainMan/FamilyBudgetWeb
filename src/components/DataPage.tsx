@@ -98,7 +98,10 @@ export default function DataPage({
       const result = await importArchive(household.id, userId, archive)
       await onImported()
       setMessage(
-        `CSV 导入完成：${result.transactions} 条流水，${result.plans} 条预算计划，${result.periods} 个预算周期。`
+        `CSV 导入完成：${result.transactions} 条流水，${result.plans} 条预算计划，${result.periods} 个预算周期。` +
+          (result.fallbacks > 0
+            ? `其中 ${result.fallbacks} 条无法识别分类，已归入「其他/其他收入」。`
+            : '')
       )
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -118,7 +121,10 @@ export default function DataPage({
       const result = await importArchive(household.id, userId, archive)
       await onImported()
       setMessage(
-        `导入完成：${result.transactions} 条流水，${result.plans} 条预算计划，${result.periods} 个预算周期。`
+        `导入完成：${result.transactions} 条流水，${result.plans} 条预算计划，${result.periods} 个预算周期。` +
+          (result.fallbacks > 0
+            ? `其中 ${result.fallbacks} 条无法识别分类，已归入「其他/其他收入」。`
+            : '')
       )
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))

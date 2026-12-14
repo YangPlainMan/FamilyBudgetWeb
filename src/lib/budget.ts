@@ -29,7 +29,10 @@ export interface Budget {
   id: string
   scope: BudgetScope
   period: BudgetPeriod
+  /** Display/legacy name. Runtime identity is `categoryId`. */
   category?: string | null
+  /** Category UUID; preferred over `category` whenever present. */
+  categoryId?: string | null
   amountCents: number
   sourcePlanID?: string | null
 }
@@ -37,7 +40,9 @@ export interface Budget {
 export interface BudgetPlan {
   id: string
   scope: BudgetScope
+  /** Display/legacy name. Runtime identity is `categoryId`. */
   category?: string | null
+  categoryId?: string | null
   amountCents: number
   effectiveFrom: LocalDate
   active: boolean
@@ -68,7 +73,7 @@ export interface TransactionRecord {
 export interface TransactionInput {
   type: TransactionType
   amountCents: number
-  category: string
+  categoryId: string
   note: string
   occurredOn: LocalDate
 }
@@ -180,10 +185,17 @@ export const nextMonthlyPeriod = (
 
 export const validateBudget = (budget: Budget) => {
   if (budget.amountCents < 0) throw new Error('预算金额不能为负')
-  if (budget.scope === 'monthlyCategory' && !budget.category) {
+  if (
+    budget.scope === 'monthlyCategory' &&
+    !budget.categoryId &&
+    !budget.category
+  ) {
     throw new Error('分类预算必须填写分类')
   }
-  if (budget.scope !== 'monthlyCategory' && budget.category) {
+  if (
+    budget.scope !== 'monthlyCategory' &&
+    (budget.categoryId || budget.category)
+  ) {
     throw new Error('总预算不能填写分类')
   }
 }
@@ -260,7 +272,10 @@ const selectedPlans = (
     if (!plan.active || plan.scope !== scope) continue
     if (compareDates(plan.effectiveFrom, periodStart) > 0) continue
 
-    const key = plan.category ?? '__total__'
+    const key =
+      plan.scope === 'monthlyCategory'
+        ? categoryKey(plan.categoryId, plan.category)
+        : '__total__'
     const existing = result.get(key)
     if (!existing || compareDates(plan.effectiveFrom, existing.effectiveFrom) > 0) {
       result.set(key, plan)
@@ -274,6 +289,15 @@ const uuid = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(16).slice(2)}`
+
+/**
+ * Runtime category identity is the UUID. The canonical-name fallback only
+ * exists for legacy archives/tests that predate category ids.
+ */
+export const categoryKey = (
+  categoryId?: string | null,
+  category?: string | null
+): string => categoryId ?? canonicalId(category ?? '')
 
 export const materializeMonthly = (
   anchor: LocalDate,
@@ -307,6 +331,7 @@ export const materializeMonthly = (
       scope: 'monthlyCategory' as const,
       period,
       category: plan.category,
+      categoryId: plan.categoryId,
       amountCents: plan.amountCents,
       sourcePlanID: plan.id
     }))
@@ -367,7 +392,7 @@ export const spendingIndex = (
     const signed =
       transaction.type === 'refund' ? -transaction.amountCents : transaction.amountCents
     totalCents += signed
-    const key = canonicalId(transaction.category)
+    const key = categoryKey(transaction.categoryId, transaction.category)
     byCategory.set(key, (byCategory.get(key) ?? 0) + signed)
   }
 
@@ -412,7 +437,7 @@ export const projectWithSpending = (
 ): BudgetProjection => {
   const spent =
     budget.scope === 'monthlyCategory'
-      ? index.byCategory.get(canonicalId(budget.category ?? '')) ?? 0
+      ? index.byCategory.get(categoryKey(budget.categoryId, budget.category)) ?? 0
       : index.totalCents
   return projectionForSpent(budget, spent)
 }
