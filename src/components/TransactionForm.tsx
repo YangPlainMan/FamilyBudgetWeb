@@ -1,11 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CategoryKind } from '../lib/categories'
-import type { CategoryRow } from '../lib/data'
+import type { CategoryRow, TagRow } from '../lib/data'
 import type {
   TransactionInput,
   TransactionRecord,
   TransactionType
 } from '../lib/budget'
+import {
+  MAX_TAGS_PER_TRANSACTION,
+  selectableTags,
+  tagColor,
+  tagEmoji,
+  tagsForIds,
+  toggleTagSelection
+} from '../lib/tags'
 import {
   buildCategoryTree,
   categoryDisplayName,
@@ -34,6 +42,7 @@ import {
 interface TransactionFormProps {
   title: string
   categories: CategoryRow[]
+  tags: TagRow[]
   userId: string
   householdId: string
   /** Present when editing an existing transaction. */
@@ -62,6 +71,7 @@ const fallbackId = (tree: CategoryTree, kind: CategoryKind): string =>
 export default function TransactionForm({
   title,
   categories,
+  tags,
   userId,
   householdId,
   initial,
@@ -98,6 +108,9 @@ export default function TransactionForm({
     )
   })
   const [note, setNote] = useState(initial?.note ?? '')
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>(() =>
+    (initial?.tags ?? []).map((tag) => tag.id)
+  )
   const [dateValue, setDateValue] = useState(
     isoDate(initial?.occurredOn ?? todayLocal())
   )
@@ -133,6 +146,36 @@ export default function TransactionForm({
       originalCategoryId === current.id &&
       current.kind === kind
   )
+  const pickerTags = useMemo(() => selectableTags(tags), [tags])
+  const selectedTags = useMemo(() => {
+    const resolved = tagsForIds(tags, selectedTagIds)
+    if (resolved.length === selectedTagIds.length) return resolved
+    const fallback = new Map((initial?.tags ?? []).map((tag) => [tag.id, tag]))
+    return selectedTagIds
+      .map((id) => resolved.find((tag) => tag.id === id) ?? fallback.get(id))
+      .filter((tag): tag is TagRow => Boolean(tag))
+  }, [tags, selectedTagIds, initial?.tags])
+  const tagsAtLimit = selectedTagIds.length >= MAX_TAGS_PER_TRANSACTION
+
+  const toggleTag = (tagId: string) => {
+    const result = toggleTagSelection(selectedTagIds, tagId, tags)
+    if (!result.changed) {
+      if (result.reason === 'limit') {
+        setError(`每笔流水最多选择 ${MAX_TAGS_PER_TRANSACTION} 个标签`)
+      } else if (result.reason === 'archived') {
+        setError('该标签已归档，不能用于新记录')
+      }
+      return
+    }
+    setSelectedTagIds(result.ids)
+    setError(null)
+  }
+
+  const removeTag = (tagId: string) => {
+    setSelectedTagIds((currentIds) =>
+      currentIds.filter((id) => id !== tagId)
+    )
+  }
 
   const pinnedLeaves = useMemo(
     () =>
@@ -236,7 +279,8 @@ export default function TransactionForm({
         amountCents: cents,
         categoryId,
         note: note.trim(),
-        occurredOn
+        occurredOn,
+        tagIds: selectedTagIds
       })
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -293,6 +337,74 @@ export default function TransactionForm({
               {currentIsLegacy ? '（历史分类）' : ''}
             </p>
           )}
+
+          <section className="picker-section tag-picker-section">
+            <span className="picker-heading">
+              标签（已选 {selectedTagIds.length}/{MAX_TAGS_PER_TRANSACTION}）
+            </span>
+            {selectedTags.length > 0 ? (
+              <div className="tag-selected-list">
+                {selectedTags.map((tag) => (
+                  <span
+                    key={tag.id}
+                    className={`tag-select-chip ${
+                      tag.archived_at ? 'archived' : ''
+                    }`}
+                    style={{ background: tagColor(tag) }}
+                  >
+                    <span aria-hidden="true">{tagEmoji(tag)}</span>
+                    <span className="tag-chip-name">
+                      {tag.name}
+                      {tag.archived_at ? '（已归档）' : ''}
+                    </span>
+                    <button
+                      type="button"
+                      className="tag-remove-button"
+                      aria-label={`移除标签 ${tag.name}`}
+                      onClick={() => removeTag(tag.id)}
+                      disabled={busy}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="muted small">未选择标签</p>
+            )}
+
+            {pickerTags.length > 0 ? (
+              <div className="tag-picker-grid">
+                {pickerTags.map((tag) => {
+                  const selected = selectedTagIds.includes(tag.id)
+                  const disabled = busy || (!selected && tagsAtLimit)
+                  return (
+                    <button
+                      key={tag.id}
+                      type="button"
+                      className={`tag-option ${selected ? 'selected' : ''}`}
+                      aria-pressed={selected}
+                      disabled={disabled}
+                      onClick={() => toggleTag(tag.id)}
+                      style={selected ? { background: tagColor(tag) } : undefined}
+                    >
+                      <span aria-hidden="true">{tagEmoji(tag)}</span>
+                      <span className="tag-chip-name">{tag.name}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            ) : (
+              <p className="muted small">
+                还没有可用标签，请让所有者/管理员在「标签管理」中添加。
+              </p>
+            )}
+            <p className="muted small tag-limit-hint">
+              {tagsAtLimit
+                ? `已选 ${selectedTagIds.length}/${MAX_TAGS_PER_TRANSACTION} 个标签，已达到上限`
+                : `最多选择 ${MAX_TAGS_PER_TRANSACTION} 个标签；归档标签保留在已选列表中但不能新选`}
+            </p>
+          </section>
 
           {pinnedLeaves.length > 0 && (
             <section className="picker-section">

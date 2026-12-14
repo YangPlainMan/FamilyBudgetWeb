@@ -1,7 +1,19 @@
 import type { TransactionRecord } from '../budget'
 import type { LocalDate } from '../date'
+import type { TagRow } from '../tags'
 
 let sequence = 0
+
+export const makeTag = (
+  input: Partial<TagRow> & { id: string; name: string }
+): TagRow => ({
+  household_id: 'h1',
+  emoji: '🏷️',
+  color: '#D9D9CC',
+  sort_order: 0,
+  archived_at: null,
+  ...input
+})
 
 export const makeTransaction = (
   input: Pick<
@@ -11,7 +23,7 @@ export const makeTransaction = (
     Partial<
       Pick<
         TransactionRecord,
-        'note' | 'occurredAt' | 'createdAt' | 'id' | 'categoryId'
+        'note' | 'occurredAt' | 'createdAt' | 'id' | 'categoryId' | 'tags'
       >
     >
 ): TransactionRecord => {
@@ -34,7 +46,8 @@ export const makeTransaction = (
     account: 'Default',
     currency: 'CNY',
     source: 'test',
-    createdAt: input.createdAt ?? occurredAt
+    createdAt: input.createdAt ?? occurredAt,
+    tags: input.tags ?? []
   }
 }
 

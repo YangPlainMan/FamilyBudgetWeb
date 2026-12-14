@@ -1,10 +1,11 @@
-import type { CategoryRow } from '../lib/data'
+import type { CategoryRow, TagRow } from '../lib/data'
 import type { TransactionInput, TransactionRecord } from '../lib/budget'
 import TransactionForm from './TransactionForm'
 
 interface EditTransactionProps {
   transaction: TransactionRecord
   categories: CategoryRow[]
+  tags: TagRow[]
   userId: string
   householdId: string
   onSave: (input: TransactionInput) => Promise<void>
@@ -15,6 +16,7 @@ interface EditTransactionProps {
 export default function EditTransaction({
   transaction,
   categories,
+  tags,
   userId,
   householdId,
   onSave,
@@ -25,6 +27,7 @@ export default function EditTransaction({
     <TransactionForm
       title="编辑流水"
       categories={categories}
+      tags={tags}
       userId={userId}
       householdId={householdId}
       initial={transaction}

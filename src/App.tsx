@@ -74,8 +74,9 @@ const BudgetSettings = lazy(() => import('./components/BudgetSettings'))
 const DataPage = lazy(() => import('./components/DataPage'))
 const FamilyPage = lazy(() => import('./components/FamilyPage'))
 const CategorySettings = lazy(() => import('./components/CategorySettings'))
+const TagSettings = lazy(() => import('./components/TagSettings'))
 
-type Screen = 'home' | 'stats' | 'budget' | 'data' | 'categories'
+type Screen = 'home' | 'stats' | 'budget' | 'data' | 'categories' | 'tags'
 type DetailType = 'expense' | 'income'
 
 interface DetailState {
@@ -575,6 +576,30 @@ export default function App() {
         {
           event: '*',
           schema: 'public',
+          table: 'tags',
+          filter: `household_id=eq.${household.id}`
+        },
+        schedule
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'transaction_tags'
+        },
+        // transaction_tags has no household_id column and cannot use a
+        // server-side household filter. Realtime still applies the table's
+        // RLS SELECT policy, and the schedule callback refreshes only the
+        // active household through loadMonth's household scope and sequence
+        // guards, so no cross-household rows can land on screen.
+        schedule
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
           table: 'household_members',
           filter: `household_id=eq.${household.id}`
         },
@@ -740,7 +765,13 @@ export default function App() {
 
   const handleAdd = async (input: TransactionInput) => {
     if (!household || !session?.user) throw new Error('请先登录')
-    await addTransaction(household, session.user.id, input, categories)
+    await addTransaction(
+      household,
+      session.user.id,
+      input,
+      categories,
+      data?.tags ?? []
+    )
     setShowAdd(false)
     if (!isCurrent) {
       const today = todayLocal()
@@ -769,7 +800,8 @@ export default function App() {
       current.id,
       { ...input, occurredAt },
       categories,
-      current.categoryId
+      current.categoryId,
+      data?.tags ?? []
     )
     await refresh(selected)
     const detailAnchor = detailAnchorRef.current
@@ -829,6 +861,11 @@ export default function App() {
   }
 
   const handleCategoriesChanged = async () => {
+    if (!household) return
+    await refresh(selectedRef.current)
+  }
+
+  const handleTagsChanged = async () => {
     if (!household) return
     await refresh(selectedRef.current)
   }
@@ -1020,9 +1057,23 @@ export default function App() {
         </Suspense>
       )}
 
+      {screen === 'tags' && (
+        <Suspense fallback={pageFallback}>
+          <TagSettings
+            household={household}
+            userId={session.user.id}
+            role={role}
+            tags={data.tags ?? []}
+            onClose={() => setScreen('home')}
+            onChanged={handleTagsChanged}
+          />
+        </Suspense>
+      )}
+
       {showAdd && (
         <AddTransaction
           categories={categories}
+          tags={data.tags ?? []}
           userId={session.user.id}
           householdId={household.id}
           onSave={handleAdd}
@@ -1069,6 +1120,7 @@ export default function App() {
         <EditTransaction
           transaction={editing}
           categories={categories}
+          tags={data.tags ?? []}
           userId={session.user.id}
           householdId={household.id}
           onSave={saveEditing}
@@ -1107,6 +1159,14 @@ export default function App() {
               return
             }
             setScreen('categories')
+          }}
+          onOpenTags={() => {
+            setShowAccount(false)
+            if (!isAdmin) {
+              setError('只有所有者/管理员可以管理标签')
+              return
+            }
+            setScreen('tags')
           }}
           onCheckUpdate={checkForUpdates}
           onForceRefresh={forceRefresh}

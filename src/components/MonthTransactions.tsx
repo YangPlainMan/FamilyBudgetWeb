@@ -1,4 +1,4 @@
-import { useMemo, useRef, type TouchEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type TouchEvent } from 'react'
 import { displayName, emojiFor } from '../lib/categories'
 import {
   buildCategoryTree,
@@ -8,6 +8,12 @@ import {
 import type { TransactionRecord } from '../lib/budget'
 import type { MonthData } from '../lib/data'
 import { netExpenseCents, sumByType } from '../lib/aggregate'
+import {
+  collectTagsInTransactions,
+  filterTransactionsByTagIds,
+  tagColor,
+  tagEmoji
+} from '../lib/tags'
 import {
   money,
   moneyWithSign,
@@ -21,6 +27,7 @@ import {
   transactionTimeLabel
 } from '../lib/transactions'
 import { ChevronLeft, ChevronRight, CloseIcon } from './Icons'
+import TagChips from './TagChips'
 
 type DetailType = 'expense' | 'income'
 
@@ -69,12 +76,45 @@ export default function MonthTransactions({
       ),
     [data, isExpense]
   )
+  const filterTags = useMemo(() => collectTagsInTransactions(items), [items])
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
+
+  useEffect(() => {
+    setSelectedTagIds([])
+  }, [anchor.year, anchor.month, anchor.day, type])
+
+  useEffect(() => {
+    setSelectedTagIds((current) => {
+      const valid = new Set(filterTags.map((tag) => tag.id))
+      const next = current.filter((id) => valid.has(id))
+      return next.length === current.length ? current : next
+    })
+  }, [filterTags])
+
+  const filteredItems = useMemo(
+    () => filterTransactionsByTagIds(items, selectedTagIds),
+    [items, selectedTagIds]
+  )
   // Expense detail is net of refunds so its total matches Home and Stats.
   const total = useMemo(
-    () => (isExpense ? netExpenseCents(items) : sumByType(items, 'income')),
-    [items, isExpense]
+    () =>
+      isExpense
+        ? netExpenseCents(filteredItems)
+        : sumByType(filteredItems, 'income'),
+    [filteredItems, isExpense]
   )
-  const groups = useMemo(() => groupTransactionsByDay(items), [items])
+  const groups = useMemo(
+    () => groupTransactionsByDay(filteredItems),
+    [filteredItems]
+  )
+  const filterActive = selectedTagIds.length > 0
+  const toggleTagFilter = (tagId: string) => {
+    setSelectedTagIds((current) =>
+      current.includes(tagId)
+        ? current.filter((id) => id !== tagId)
+        : [...current, tagId]
+    )
+  }
   const touchStart = useRef<{ x: number; y: number } | null>(null)
 
   const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
@@ -159,7 +199,13 @@ export default function MonthTransactions({
           <>
             <div className="tx-detail-total-card">
               <span className="tx-detail-total-label">
-                {isExpense ? '支出合计' : '收入合计'}
+                {filterActive
+                  ? `筛选后${isExpense ? '支出' : '收入'}合计（${
+                      filteredItems.length
+                    } 笔）`
+                  : isExpense
+                    ? '支出合计'
+                    : '收入合计'}
               </span>
               <strong
                 className={`tx-detail-total-amount ${
@@ -170,11 +216,69 @@ export default function MonthTransactions({
               </strong>
             </div>
 
+            {filterTags.length > 0 && (
+              <section className="tag-filter panel" aria-label="按标签筛选">
+                <div className="tag-filter-head">
+                  <span className="picker-heading">按标签筛选</span>
+                  {filterActive && (
+                    <button
+                      type="button"
+                      className="text-button accent tag-filter-clear"
+                      onClick={() => setSelectedTagIds([])}
+                    >
+                      清除筛选
+                    </button>
+                  )}
+                </div>
+                <div className="tag-filter-chips">
+                  <button
+                    type="button"
+                    className={`tag-filter-chip ${
+                      !filterActive ? 'active' : ''
+                    }`}
+                    aria-pressed={!filterActive}
+                    onClick={() => setSelectedTagIds([])}
+                  >
+                    全部
+                  </button>
+                  {filterTags.map((tag) => {
+                    const selected = selectedTagIds.includes(tag.id)
+                    return (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        className={`tag-filter-chip ${
+                          selected ? 'active' : ''
+                        }`}
+                        aria-pressed={selected}
+                        style={
+                          selected ? { background: tagColor(tag) } : undefined
+                        }
+                        onClick={() => toggleTagFilter(tag.id)}
+                      >
+                        <span aria-hidden="true">{tagEmoji(tag)}</span>{' '}
+                        {tag.name}
+                      </button>
+                    )
+                  })}
+                </div>
+                {filterActive && (
+                  <p className="tag-filter-summary" role="status">
+                    筛选结果：{filteredItems.length} 笔 ·{' '}
+                    {isExpense ? '净支出' : '收入'}合计{' '}
+                    {moneyWithSign(total)}
+                  </p>
+                )}
+              </section>
+            )}
+
             {groups.length === 0 ? (
               <p className="muted empty-state">
-                {isExpense
-                  ? '这个月还没有支出记录'
-                  : '这个月还没有收入记录'}
+                {items.length > 0 && filterActive
+                  ? '没有符合所选标签的流水'
+                  : isExpense
+                    ? '这个月还没有支出记录'
+                    : '这个月还没有收入记录'}
               </p>
             ) : (
               <section className="records detail-records">
@@ -228,6 +332,7 @@ export default function MonthTransactions({
                                   )}
                                   {recorder ? ` · ${recorder}` : ''}
                                 </span>
+                                <TagChips tags={transaction.tags ?? []} />
                               </div>
                               <span
                                 className={`transaction-amount ${

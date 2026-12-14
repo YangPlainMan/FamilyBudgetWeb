@@ -68,7 +68,7 @@ describe('cache version', () => {
     expect(readUserCache('u1')).toBeNull()
   })
 
-  it('reads v3 caches and treats a missing default_collapsed field as false', () => {
+  it('ignores v3 caches without crashing and reads v4 tags', () => {
     vi.stubGlobal('localStorage', memoryStorage())
     localStorage.setItem(
       'familybudget.cache.v3.u1',
@@ -79,18 +79,85 @@ describe('cache version', () => {
         month: null
       })
     )
+    expect(readUserCache('u1')).toBeNull()
+
+    const tag = {
+      id: 'tag-1',
+      household_id: 'h1',
+      name: '社交',
+      emoji: '🎉',
+      color: '#F6D7A7',
+      sort_order: 0,
+      archived_at: null
+    }
+    localStorage.setItem(
+      'familybudget.cache.v4.u1',
+      JSON.stringify({
+        version: 4,
+        savedAt: Date.now(),
+        bootstrap,
+        month: {
+          householdId: 'h1',
+          anchor: '2026-12-15',
+          savedAt: Date.now(),
+          data: {
+            plans: [],
+            categories: bootstrap.categories,
+            tags: [tag],
+            monthly: null,
+            annual: null,
+            transactions: [
+              {
+                id: 'tx-1',
+                occurredAt: '2026-12-15T08:00:00Z',
+                occurredOn: { year: 2026, month: 12, day: 15 },
+                type: 'expense',
+                amountCents: 100,
+                category: 'Dining',
+                note: '',
+                account: 'Default',
+                currency: 'CNY',
+                source: 'web',
+                createdAt: '2026-12-15T08:00:00Z',
+                tags: [tag]
+              }
+            ],
+            rollovers: {}
+          }
+        }
+      })
+    )
     const cached = readUserCache('u1')
     expect(cached).not.toBeNull()
     const row = cached?.bootstrap.categories[0] as unknown as CategoryRow
     expect(row.name).toBe('__tpl.parent.dining')
     expect(isDefaultCollapsedCategory(row)).toBe(false)
+    expect(cached?.month?.data.tags).toEqual([tag])
+    expect(cached?.month?.data.transactions[0].tags).toEqual([tag])
+  })
+
+  it('reads v4 caches with transactions whose tags are empty by default', () => {
+    vi.stubGlobal('localStorage', memoryStorage())
+    localStorage.setItem(
+      'familybudget.cache.v4.u1',
+      JSON.stringify({
+        version: 4,
+        savedAt: Date.now(),
+        bootstrap,
+        month: null
+      })
+    )
+    const cached = readUserCache('u1')
+    expect(cached).not.toBeNull()
+    expect(cached?.month).toBeNull()
   })
 
   it('clears every cache-version prefix for the signed-out user only', () => {
     vi.stubGlobal('localStorage', memoryStorage())
     localStorage.setItem('familybudget.cache.v1.u1', 'old-v1')
     localStorage.setItem('familybudget.cache.v2.u1', 'old-v2')
-    localStorage.setItem('familybudget.cache.v3.u1', 'current')
+    localStorage.setItem('familybudget.cache.v3.u1', 'old-v3')
+    localStorage.setItem('familybudget.cache.v4.u1', 'current')
     localStorage.setItem('familybudget.cache.v2.u2', 'other-user')
     localStorage.setItem('familybudget.categoryPins.v1.u1.h1', 'pins')
 
@@ -99,6 +166,7 @@ describe('cache version', () => {
     expect(localStorage.getItem('familybudget.cache.v1.u1')).toBeNull()
     expect(localStorage.getItem('familybudget.cache.v2.u1')).toBeNull()
     expect(localStorage.getItem('familybudget.cache.v3.u1')).toBeNull()
+    expect(localStorage.getItem('familybudget.cache.v4.u1')).toBeNull()
     expect(localStorage.getItem('familybudget.cache.v2.u2')).toBe('other-user')
     expect(localStorage.getItem('familybudget.categoryPins.v1.u1.h1')).toBe(
       'pins'

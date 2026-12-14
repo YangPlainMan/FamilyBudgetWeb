@@ -203,4 +203,64 @@ describe('CSV refund/transfer convention', () => {
       amountCents: 2000
     })
   })
+
+  it('exports an optional Tags column and round-trips tag names', async () => {
+    const csv = transactionsToExternalCsv([
+      {
+        occurredAt: '2026-12-01T08:00:00Z',
+        occurredOn: date(2026, 12, 1),
+        type: 'expense',
+        amountCents: 1234,
+        category: 'Dining',
+        note: '午餐',
+        tags: ['社交', '报销']
+      },
+      {
+        occurredAt: '2026-12-02T08:00:00Z',
+        occurredOn: date(2026, 12, 2),
+        type: 'expense',
+        amountCents: 500,
+        category: 'Dining',
+        note: '无标签'
+      }
+    ])
+    const rows = parseCSV(csv)
+    expect(rows[0]).toEqual([
+      'Date',
+      'Income Or Expenditure',
+      'Amount',
+      'Type',
+      'Remarks',
+      'Tags'
+    ])
+    expect(rows[1][5]).toBe('社交;报销')
+    expect(rows[2][5]).toBe('')
+
+    const archive = await archiveFromCSVFiles([
+      { name: 'tagged.csv', text: csv }
+    ])
+    expect(archive.transactions).toHaveLength(2)
+    const withTags = archive.transactions.find(
+      (transaction: any) => transaction.note === '午餐'
+    )
+    const withoutTags = archive.transactions.find(
+      (transaction: any) => transaction.note === '无标签'
+    )
+    expect(withTags.tags).toEqual(['社交', '报销'])
+    expect(withoutTags.tags).toBeUndefined()
+  })
+
+  it('reads optional Tags from external CSV without corrupting untagged rows', async () => {
+    const text =
+      'Date,Income Or Expenditure,Amount,Type,Remarks,Tags\r\n' +
+      '2026-12-05,Expenditure,8.88,Dining,午餐, 社交 ; ;旅行 ;社交\r\n' +
+      '2026-12-06,Expenditure,10.00,Dining,无标签,\r\n'
+    const archive = await archiveFromCSVFiles([{ name: 'in.csv', text }])
+    expect(archive.transactions).toHaveLength(2)
+    expect(archive.transactions[0]).toMatchObject({
+      note: '午餐',
+      tags: ['社交', '旅行']
+    })
+    expect(archive.transactions[1].tags).toBeUndefined()
+  })
 })

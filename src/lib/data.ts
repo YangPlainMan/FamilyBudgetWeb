@@ -3,6 +3,25 @@ import { type CategoryKind } from './categories'
 import { buildCategoryTree, resolveImportCategory } from './categoryTree'
 import { isLegacyInternalName } from './categoryTemplate'
 import {
+  DEFAULT_TAG_COLOR,
+  DEFAULT_TAG_EMOJI,
+  MAX_TAGS_PER_TRANSACTION,
+  isTagArchived,
+  normalizeTagName,
+  sanitizeTagDefinition,
+  sortTagsForDisplay,
+  tagNameKey,
+  tagsForIds,
+  validateTagColor,
+  validateTagEmoji,
+  validateTagIdsForTransaction,
+  validateTagName,
+  type SanitizedTagDefinition,
+  type TagRow
+} from './tags'
+
+export type { TagRow } from './tags'
+import {
   annualPeriod,
   categoryKey,
   materializeAnnual,
@@ -84,6 +103,7 @@ export interface CategoryRollover {
 export interface MonthData {
   plans: BudgetPlan[]
   categories: CategoryRow[]
+  tags: TagRow[]
   monthly: BudgetPeriodSnapshot | null
   annual: BudgetPeriodSnapshot | null
   transactions: TransactionRecord[]
@@ -144,6 +164,141 @@ export const loadCategories = async (householdId: string): Promise<CategoryRow[]
     default_collapsed: row.default_collapsed === true,
     archived_at: row.archived_at ?? null
   }))
+}
+
+const mapTagRow = (row: any): TagRow => ({
+  id: row.id,
+  household_id: row.household_id,
+  name: row.name,
+  emoji: row.emoji ?? DEFAULT_TAG_EMOJI,
+  color: row.color ?? DEFAULT_TAG_COLOR,
+  sort_order: row.sort_order ?? 0,
+  archived_at: row.archived_at ?? null
+})
+
+export const loadTags = async (householdId: string): Promise<TagRow[]> => {
+  const { data, error } = await supabase
+    .from('tags')
+    .select('id, household_id, name, emoji, color, sort_order, archived_at')
+    .eq('household_id', householdId)
+    .order('sort_order')
+    .order('name')
+
+  if (error) throw new Error(errorMessage(error))
+  return sortTagsForDisplay(((data ?? []) as any[]).map(mapTagRow))
+}
+
+const tagMutationError = (error: unknown) => {
+  const message = errorMessage(error)
+  if (/duplicate key|unique constraint/i.test(message)) {
+    return new Error('同一家庭已有同名标签（不区分大小写）')
+  }
+  return new Error(message)
+}
+
+export interface TagMutation {
+  name: string
+  emoji: string
+  color: string
+  sortOrder?: number
+}
+
+const validateTagMutation = (input: Partial<TagMutation>) => {
+  if (input.name !== undefined) {
+    const nameError = validateTagName(input.name)
+    if (nameError) throw new Error(nameError)
+  }
+  if (input.emoji !== undefined) {
+    const emojiError = validateTagEmoji(input.emoji)
+    if (emojiError) throw new Error(emojiError)
+  }
+  if (input.color !== undefined) {
+    const colorError = validateTagColor(input.color)
+    if (colorError) throw new Error(colorError)
+  }
+}
+
+export const createTag = async (
+  householdId: string,
+  userId: string,
+  input: TagMutation
+): Promise<void> => {
+  validateTagMutation(input)
+  const { error } = await supabase.from('tags').insert({
+    household_id: householdId,
+    name: normalizeTagName(input.name),
+    emoji: input.emoji.trim(),
+    color: input.color.trim(),
+    sort_order: input.sortOrder ?? 0,
+    created_by: userId
+  })
+  if (error) throw tagMutationError(error)
+}
+
+export const updateTag = async (
+  tagId: string,
+  input: Partial<TagMutation & { archivedAt: string | null }>
+): Promise<void> => {
+  validateTagMutation(input)
+  const row: Record<string, unknown> = {}
+  if (input.name !== undefined) row.name = normalizeTagName(input.name)
+  if (input.emoji !== undefined) row.emoji = input.emoji.trim()
+  if (input.color !== undefined) row.color = input.color.trim()
+  if (input.sortOrder !== undefined) row.sort_order = input.sortOrder
+  if (input.archivedAt !== undefined) row.archived_at = input.archivedAt
+  if (Object.keys(row).length === 0) return
+
+  const { data, error } = await supabase
+    .from('tags')
+    .update(row)
+    .eq('id', tagId)
+    .select('id')
+  if (error) throw tagMutationError(error)
+  if (!data || data.length === 0) {
+    throw new Error('没有权限修改标签')
+  }
+}
+
+const TAG_USAGE_TAG_BATCH = 120
+const TAG_USAGE_PAGE_SIZE = 1000
+
+/**
+ * Count transaction_tags links per tag in bounded batches instead of one
+ * request per tag. Tag ids are chunked to keep `.in` filters small; rows are
+ * paged in deterministic (transaction_id, tag_id) order so counts stay exact
+ * beyond PostgREST's default row cap.
+ */
+export const loadTagUsageCounts = async (
+  tagIds: readonly string[]
+): Promise<Record<string, number>> => {
+  const counts: Record<string, number> = {}
+  const uniqueIds = [...new Set(tagIds)]
+  if (uniqueIds.length === 0) return counts
+  for (const tagId of uniqueIds) counts[tagId] = 0
+
+  for (const batch of chunk(uniqueIds, TAG_USAGE_TAG_BATCH)) {
+    let from = 0
+    while (true) {
+      const { data, error } = await supabase
+        .from('transaction_tags')
+        .select('tag_id, transaction_id')
+        .in('tag_id', batch)
+        .order('transaction_id')
+        .order('tag_id')
+        .range(from, from + TAG_USAGE_PAGE_SIZE - 1)
+      if (error) throw new Error(errorMessage(error))
+      const rows = (data ?? []) as any[]
+      for (const row of rows) {
+        if (typeof row?.tag_id === 'string' && row.tag_id in counts) {
+          counts[row.tag_id] += 1
+        }
+      }
+      if (rows.length < TAG_USAGE_PAGE_SIZE) break
+      from += TAG_USAGE_PAGE_SIZE
+    }
+  }
+
+  return counts
 }
 
 /**
@@ -701,8 +856,77 @@ const loadTransactions = async (
       account: 'Default',
       currency: 'CNY',
       source: 'web',
-      createdAt: row.created_at
+      createdAt: row.created_at,
+      tags: []
     }
+  })
+}
+
+interface TransactionTagLink {
+  transaction_id: string
+  tag_id: string
+}
+
+const loadTransactionTagLinks = async (
+  transactionIds: readonly string[]
+): Promise<TransactionTagLink[]> => {
+  const links: TransactionTagLink[] = []
+  for (const batch of chunk([...transactionIds], 200)) {
+    const { data, error } = await supabase
+      .from('transaction_tags')
+      .select('transaction_id, tag_id')
+      .in('transaction_id', batch)
+    if (error) throw new Error(errorMessage(error))
+    for (const row of (data ?? []) as any[]) {
+      if (
+        typeof row.transaction_id === 'string' &&
+        typeof row.tag_id === 'string'
+      ) {
+        links.push({
+          transaction_id: row.transaction_id,
+          tag_id: row.tag_id
+        })
+      }
+    }
+  }
+  return links
+}
+
+/**
+ * Attach household tags to month transactions. Only tags from the loaded
+ * household tag list are mapped, and tag rows from another household are
+ * dropped defensively in addition to the RLS/trigger guards.
+ */
+const attachTagsToTransactions = async (
+  householdId: string,
+  transactions: TransactionRecord[],
+  tags: TagRow[]
+): Promise<TransactionRecord[]> => {
+  if (transactions.length === 0) {
+    return transactions.map((transaction) => ({
+      ...transaction,
+      tags: transaction.tags ?? []
+    }))
+  }
+
+  const links = await loadTransactionTagLinks(
+    transactions.map((transaction) => transaction.id)
+  )
+  const allowedTags = tags.filter((tag) => tag.household_id === householdId)
+  const allowedIds = new Set(allowedTags.map((tag) => tag.id))
+  const idsByTransaction = new Map<string, string[]>()
+
+  for (const link of links) {
+    if (!allowedIds.has(link.tag_id)) continue
+    const list = idsByTransaction.get(link.transaction_id) ?? []
+    if (!list.includes(link.tag_id)) list.push(link.tag_id)
+    idsByTransaction.set(link.transaction_id, list)
+  }
+
+  return transactions.map((transaction) => {
+    const ids = idsByTransaction.get(transaction.id) ?? []
+    const resolved = tagsForIds(allowedTags, ids)
+    return { ...transaction, tags: sortTagsForDisplay(resolved) }
   })
 }
 
@@ -828,17 +1052,24 @@ export const loadMonth = async (
   const yearPeriod = annualPeriod(anchor, settings)
   const categoriesPromise = loadCategories(household.id)
 
-  // Categories and plans share one request. Loading the annual transaction
-  // window lets us calculate category rollover without a second query.
-  const [categories, plans, yearTransactions] = await Promise.all([
+  // Categories, plans, tags and the annual transaction window load together.
+  // The annual window lets us calculate category rollover without a second
+  // query; tags are only attached to the selected month's transactions.
+  const [categories, plans, yearTransactions, tags] = await Promise.all([
     categoriesPromise,
     loadPlans(household.id, categoriesPromise),
-    loadTransactions(household.id, yearPeriod.start, yearPeriod.end)
+    loadTransactions(household.id, yearPeriod.start, yearPeriod.end),
+    loadTags(household.id)
   ])
-  const transactions = yearTransactions.filter(
+  const transactionRows = yearTransactions.filter(
     (transaction) =>
       compareDates(transaction.occurredOn, period.start) >= 0 &&
       compareDates(transaction.occurredOn, period.end) < 0
+  )
+  const transactions = await attachTagsToTransactions(
+    household.id,
+    transactionRows,
+    tags
   )
   const categoryNames = new Map(categories.map((row) => [row.id, row.name]))
 
@@ -871,7 +1102,7 @@ export const loadMonth = async (
     yearPeriod
   )
 
-  return { plans, categories, monthly, annual, transactions, rollovers }
+  return { plans, categories, tags, monthly, annual, transactions, rollovers }
 }
 
 export const categoryKindForType = (type: TransactionType): CategoryKind =>
@@ -910,7 +1141,8 @@ export const addTransaction = async (
   household: Household,
   userId: string,
   input: TransactionInput,
-  categories: CategoryRow[]
+  categories: CategoryRow[],
+  tags: TagRow[] = []
 ): Promise<void> => {
   const kind = categoryKindForType(input.type)
   validateCategorySelection(
@@ -919,6 +1151,11 @@ export const addTransaction = async (
     kind,
     household.id
   )
+  const selectedTags = validateTagIdsForTransaction(
+    tags,
+    input.tagIds ?? [],
+    { householdId: household.id }
+  )
 
   const today = todayLocal()
   const occurredAt =
@@ -926,18 +1163,38 @@ export const addTransaction = async (
       ? isoDateTime(new Date())
       : isoDateTime(new Date(`${isoDate(input.occurredOn)}T12:00:00`))
 
-  const { error } = await supabase.from('transactions').insert({
-    household_id: household.id,
-    created_by: userId,
-    type: input.type,
-    amount_cents: input.amountCents,
-    category_id: input.categoryId,
-    occurred_at: occurredAt,
-    occurred_on: isoDate(input.occurredOn),
-    note: input.note,
-    visibility: 'household'
-  })
+  const { data, error } = await supabase
+    .from('transactions')
+    .insert({
+      household_id: household.id,
+      created_by: userId,
+      type: input.type,
+      amount_cents: input.amountCents,
+      category_id: input.categoryId,
+      occurred_at: occurredAt,
+      occurred_on: isoDate(input.occurredOn),
+      note: input.note,
+      visibility: 'household'
+    })
+    .select('id')
+    .single()
   if (error) throw new Error(errorMessage(error))
+  const transactionId = (data as { id?: string } | null)?.id
+  if (!transactionId) throw new Error('云端没有返回流水 ID')
+
+  if (selectedTags.length > 0) {
+    const { error: tagError } = await supabase
+      .from('transaction_tags')
+      .insert(
+        selectedTags.map((tag) => ({
+          transaction_id: transactionId,
+          tag_id: tag.id
+        }))
+      )
+    if (tagError) {
+      throw new Error(`流水已保存，但标签保存失败：${errorMessage(tagError)}`)
+    }
+  }
 }
 
 export const updateTransaction = async (
@@ -945,7 +1202,8 @@ export const updateTransaction = async (
   transactionId: string,
   input: TransactionInput & { occurredAt: string },
   categories: CategoryRow[],
-  originalCategoryId?: string | null
+  originalCategoryId?: string | null,
+  tags: TagRow[] = []
 ): Promise<void> => {
   const kind = categoryKindForType(input.type)
   validateCategorySelection(categories, input.categoryId, kind, householdId, {
@@ -955,6 +1213,25 @@ export const updateTransaction = async (
       originalCategoryId && originalCategoryId === input.categoryId
     )
   })
+
+  const tagsChanged = input.tagIds !== undefined
+  let currentTagIds: string[] = []
+  let selectedTags: TagRow[] = []
+  if (tagsChanged) {
+    const { data: linkRows, error: linkError } = await supabase
+      .from('transaction_tags')
+      .select('tag_id')
+      .eq('transaction_id', transactionId)
+    if (linkError) throw new Error(errorMessage(linkError))
+    currentTagIds = ((linkRows ?? []) as any[])
+      .map((row) => row.tag_id)
+      .filter((value): value is string => typeof value === 'string')
+    selectedTags = validateTagIdsForTransaction(
+      tags,
+      input.tagIds ?? [],
+      { householdId, existingTagIds: currentTagIds }
+    )
+  }
 
   const { data, error } = await supabase
     .from('transactions')
@@ -972,6 +1249,39 @@ export const updateTransaction = async (
   if (error) throw new Error(errorMessage(error))
   if (!data || data.length === 0) {
     throw new Error('没有权限修改这笔流水')
+  }
+
+  if (!tagsChanged) return
+
+  const currentSet = new Set(currentTagIds)
+  const targetIds = selectedTags.map((tag) => tag.id)
+  const targetSet = new Set(targetIds)
+  const removed = currentTagIds.filter((id) => !targetSet.has(id))
+  const added = targetIds.filter((id) => !currentSet.has(id))
+
+  if (removed.length > 0) {
+    const { error: deleteError } = await supabase
+      .from('transaction_tags')
+      .delete()
+      .eq('transaction_id', transactionId)
+      .in('tag_id', removed)
+    if (deleteError) {
+      throw new Error(`流水已保存，但标签保存失败：${errorMessage(deleteError)}`)
+    }
+  }
+
+  if (added.length > 0) {
+    const { error: insertError } = await supabase
+      .from('transaction_tags')
+      .insert(
+        added.map((tagId) => ({
+          transaction_id: transactionId,
+          tag_id: tagId
+        }))
+      )
+    if (insertError) {
+      throw new Error(`流水已保存，但标签保存失败：${errorMessage(insertError)}`)
+    }
   }
 }
 
@@ -1215,16 +1525,24 @@ export const saveBudget = async (
   )
 }
 
+export interface ArchiveTagDefinition {
+  name: string
+  emoji: string
+  color: string
+}
+
 export interface ArchiveJson {
   schemaVersion: number
   exportedAt: string
   plans: any[]
   periods: any[]
   transactions: any[]
+  /** Optional top-level tag definitions; omitted by older backups. */
+  tags?: ArchiveTagDefinition[]
 }
 
 export const exportArchive = async (householdId: string): Promise<ArchiveJson> => {
-  const [plansResult, periodsResult, transactionsResult, categories] = await Promise.all([
+  const [plansResult, periodsResult, transactionsResult, categories, tags] = await Promise.all([
     supabase
       .from('budget_plans')
       .select('id, scope, category_id, amount_cents, effective_from, active')
@@ -1240,7 +1558,8 @@ export const exportArchive = async (householdId: string): Promise<ArchiveJson> =
       )
       .eq('household_id', householdId)
       .order('occurred_on'),
-    loadCategories(householdId)
+    loadCategories(householdId),
+    loadTags(householdId)
   ])
 
   if (plansResult.error) throw new Error(errorMessage(plansResult.error))
@@ -1268,6 +1587,20 @@ export const exportArchive = async (householdId: string): Promise<ArchiveJson> =
     budgetsByPeriod.set(row.period_id, list)
   }
 
+  const transactionRows = (transactionsResult.data ?? []) as any[]
+  const transactionIds = transactionRows.map((row) => row.id)
+  const tagLinks = transactionIds.length > 0
+    ? await loadTransactionTagLinks(transactionIds)
+    : []
+  const tagById = new Map(tags.map((tag) => [tag.id, tag]))
+  const tagIdsByTransaction = new Map<string, string[]>()
+  for (const link of tagLinks) {
+    if (!tagById.has(link.tag_id)) continue
+    const list = tagIdsByTransaction.get(link.transaction_id) ?? []
+    if (!list.includes(link.tag_id)) list.push(link.tag_id)
+    tagIdsByTransaction.set(link.transaction_id, list)
+  }
+
   const localDate = (iso: string) => {
     const date = parseLocalDate(iso)
     return { year: date.year, month: date.month, day: date.day }
@@ -1276,6 +1609,19 @@ export const exportArchive = async (householdId: string): Promise<ArchiveJson> =
   return {
     schemaVersion: 1,
     exportedAt: isoDateTime(new Date()),
+    ...(tags.length > 0
+      ? {
+          // Archive shape only carries name/emoji/color: archived state is not
+          // exported. Importing a missing archived tag into a new household
+          // recreates it active; if the tag already exists archived in the
+          // target household, transaction tag links are skipped on import.
+          tags: tags.map((tag) => ({
+            name: tag.name,
+            emoji: tag.emoji,
+            color: tag.color
+          }))
+        }
+      : {}),
     plans: ((plansResult.data ?? []) as any[]).map((row) => ({
       id: row.id,
       scope: APP_SCOPE[row.scope] ?? 'monthlyTotal',
@@ -1306,21 +1652,27 @@ export const exportArchive = async (householdId: string): Promise<ArchiveJson> =
         }))
       }
     }),
-    transactions: ((transactionsResult.data ?? []) as any[]).map((row) => ({
-      id: row.id,
-      occurredAt: isoDateTime(new Date(row.occurred_at)),
-      occurredOn: localDate(row.occurred_on),
-      type: row.type,
-      amountCents: row.amount_cents,
-      category: row.category_id
-        ? categoryNames.get(row.category_id) ?? 'Others'
-        : 'Others',
-      note: row.note ?? '',
-      account: 'Default',
-      currency: 'CNY',
-      source: 'web',
-      createdAt: isoDateTime(new Date(row.created_at))
-    }))
+    transactions: transactionRows.map((row) => {
+      const tagNames = sortTagsForDisplay(
+        tagsForIds(tags, tagIdsByTransaction.get(row.id) ?? [])
+      ).map((tag) => tag.name)
+      return {
+        id: row.id,
+        occurredAt: isoDateTime(new Date(row.occurred_at)),
+        occurredOn: localDate(row.occurred_on),
+        type: row.type,
+        amountCents: row.amount_cents,
+        category: row.category_id
+          ? categoryNames.get(row.category_id) ?? 'Others'
+          : 'Others',
+        note: row.note ?? '',
+        account: 'Default',
+        currency: 'CNY',
+        source: 'web',
+        createdAt: isoDateTime(new Date(row.created_at)),
+        ...(tagNames.length > 0 ? { tags: tagNames } : {})
+      }
+    })
   }
 }
 
@@ -1338,6 +1690,27 @@ export interface ImportResult {
   periods: number
   /** Rows whose category name was not recognized and used 其他/其他收入. */
   fallbacks: number
+  /** Distinct missing tags created (owner/admin only). */
+  tagsCreated: number
+  /** Distinct existing tags resolved by name (case-insensitive trimmed). */
+  tagsResolved: number
+  /** Distinct unknown/invalid tags skipped (members cannot create). */
+  tagsSkipped: number
+}
+
+const loadHouseholdRole = async (
+  householdId: string,
+  userId: string
+): Promise<HouseholdRole | null> => {
+  const { data, error } = await supabase
+    .from('household_members')
+    .select('role, status')
+    .eq('household_id', householdId)
+    .eq('user_id', userId)
+    .eq('status', 'active')
+    .maybeSingle()
+  if (error) throw new Error(errorMessage(error))
+  return ((data as any)?.role ?? null) as HouseholdRole | null
 }
 
 export const importArchive = async (
@@ -1349,9 +1722,54 @@ export const importArchive = async (
     throw new Error('不支持的备份版本')
   }
 
+  const archiveTransactions = (archive.transactions ?? []) as any[]
+  const archiveTagDefinitions = Array.isArray((archive as any).tags)
+    ? ((archive as any).tags as any[])
+    : []
+  const hasTagPayload =
+    archiveTagDefinitions.length > 0 ||
+    archiveTransactions.some(
+      (transaction) =>
+        Array.isArray(transaction?.tags) && transaction.tags.length > 0
+    )
+
+  // Duplicate transaction ids inside one archive are malformed. Keep one
+  // deterministic transaction row (the first occurrence) for the upsert, but
+  // merge tag names from every duplicate row in order so no tags are lost:
+  // links are deduped by tag id and capped at 5 below. Existing transaction
+  // ids are skipped by the upsert (ignoreDuplicates) and their tag links are
+  // intentionally not updated; only ids returned as newly inserted receive
+  // transaction_tags rows.
+  const archiveTransactionId = (transaction: any): string =>
+    typeof transaction?.id === 'string'
+      ? transaction.id
+      : String(transaction?.id ?? '')
+  const canonicalTransactions: any[] = []
+  const seenArchiveTransactionIds = new Set<string>()
+  const archiveTagNamesByTransactionId = new Map<string, unknown[]>()
+  for (const transaction of archiveTransactions) {
+    const id = archiveTransactionId(transaction)
+    if (!seenArchiveTransactionIds.has(id)) {
+      seenArchiveTransactionIds.add(id)
+      canonicalTransactions.push(transaction)
+    }
+    if (Array.isArray(transaction?.tags)) {
+      const names = archiveTagNamesByTransactionId.get(id) ?? []
+      names.push(...transaction.tags)
+      archiveTagNamesByTransactionId.set(id, names)
+    }
+  }
+
   // Imports never create taxonomy. Resolve every transaction/budget category
   // before the first write so an unknown name aborts without partial data.
-  const tree = buildCategoryTree(await loadCategories(householdId))
+  // Old backups without tags skip tag/membership queries entirely.
+  const [categoryRows, existingTags, importerRole] = await Promise.all([
+    loadCategories(householdId),
+    hasTagPayload ? loadTags(householdId) : Promise.resolve([] as TagRow[]),
+    hasTagPayload ? loadHouseholdRole(householdId, userId) : Promise.resolve(null)
+  ])
+  const canManageTags = importerRole === 'owner' || importerRole === 'admin'
+  const tree = buildCategoryTree(categoryRows)
   const cache = new Map<
     string,
     ReturnType<typeof resolveImportCategory>
@@ -1399,7 +1817,7 @@ export const importArchive = async (
     return resolve(value, 'expense')
   }
 
-  const transactionResolutions = (archive.transactions ?? []).map(
+  const transactionResolutions = canonicalTransactions.map(
     (transaction: any) => ({
       transaction,
       resolution: resolve(
@@ -1460,14 +1878,171 @@ export const importArchive = async (
     })
   )
 
+  let tagsCreated = 0
+  let tagsResolved = 0
+  let tagsSkipped = 0
+  const transactionTagIds = new Map<string, string[]>()
+
+  if (hasTagPayload) {
+    const tagMap = new Map<string, TagRow>()
+    for (const tag of existingTags) {
+      const key = tagNameKey(tag.name)
+      if (!tagMap.has(key)) tagMap.set(key, tag)
+    }
+
+    // Definitions provide emoji/color for missing tags. Invalid names are
+    // ignored here and counted as skipped below when encountered.
+    const definitions = new Map<string, SanitizedTagDefinition>()
+    for (const rawDefinition of archiveTagDefinitions) {
+      if (!rawDefinition || typeof rawDefinition !== 'object') continue
+      const sanitized = sanitizeTagDefinition(rawDefinition)
+      if (!sanitized) continue
+      const key = tagNameKey(sanitized.name)
+      if (!definitions.has(key)) definitions.set(key, sanitized)
+    }
+
+    const encountered = new Map<string, { name: string; valid: boolean }>()
+    const encounter = (raw: unknown) => {
+      if (typeof raw !== 'string') return
+      const name = normalizeTagName(raw)
+      if (!name) return
+      const key = tagNameKey(name)
+      if (encountered.has(key)) return
+      encountered.set(key, { name, valid: validateTagName(name) === null })
+    }
+    for (const rawDefinition of archiveTagDefinitions) {
+      if (rawDefinition && typeof rawDefinition === 'object') {
+        encounter((rawDefinition as any).name)
+      }
+    }
+    for (const transaction of archiveTransactions) {
+      if (!Array.isArray(transaction?.tags)) continue
+      for (const raw of transaction.tags) encounter(raw)
+    }
+
+    const missing: SanitizedTagDefinition[] = []
+    for (const [key, item] of encountered) {
+      if (!item.valid) {
+        tagsSkipped += 1
+        continue
+      }
+      const existing = tagMap.get(key)
+      if (existing) {
+        // Archived tags are still resolved by name; they are never attached
+        // to newly imported transactions below (the DB trigger requires an
+        // active tag for new transaction_tags rows).
+        tagsResolved += 1
+        continue
+      }
+      if (!canManageTags) {
+        tagsSkipped += 1
+        continue
+      }
+      missing.push(
+        definitions.get(key) ?? {
+          name: item.name,
+          emoji: DEFAULT_TAG_EMOJI,
+          color: DEFAULT_TAG_COLOR
+        }
+      )
+    }
+
+    if (missing.length > 0) {
+      const maxSortOrder = existingTags.reduce(
+        (max, tag) =>
+          Math.max(max, Number.isFinite(tag.sort_order) ? tag.sort_order : 0),
+        -1
+      )
+      const rows = missing.map((definition, index) => ({
+        household_id: householdId,
+        name: definition.name,
+        emoji: definition.emoji,
+        color: definition.color,
+        sort_order: maxSortOrder + 1 + index,
+        created_by: userId
+      }))
+      const { data, error } = await supabase
+        .from('tags')
+        .insert(rows)
+        .select('id, household_id, name, emoji, color, sort_order, archived_at')
+      if (error) throw tagMutationError(error)
+      const createdRows = (data ?? []) as any[]
+      if (createdRows.length !== rows.length) {
+        throw new Error('标签创建结果不完整，导入已中止')
+      }
+      for (const row of createdRows) {
+        const tag = mapTagRow(row)
+        if (tag.household_id !== householdId) {
+          throw new Error('标签所属家庭不一致，导入已中止')
+        }
+        tagMap.set(tagNameKey(tag.name), tag)
+      }
+      tagsCreated = createdRows.length
+    }
+
+    for (const transaction of canonicalTransactions) {
+      const transactionId = archiveTransactionId(transaction)
+      const rawNames =
+        archiveTagNamesByTransactionId.get(transactionId) ?? []
+      const ids: string[] = []
+      const seenKeys = new Set<string>()
+      for (const raw of rawNames) {
+        if (typeof raw !== 'string') continue
+        const name = normalizeTagName(raw)
+        if (!name) continue
+        const key = tagNameKey(name)
+        if (seenKeys.has(key)) continue
+        seenKeys.add(key)
+        if (validateTagName(name)) continue
+        const tag = tagMap.get(key)
+        // Archived tags are resolved by name in the counters above, but never
+        // attached to newly imported transactions (the DB trigger requires an
+        // active tag for new transaction_tags rows).
+        if (!tag || isTagArchived(tag)) continue
+        if (!ids.includes(tag.id)) ids.push(tag.id)
+      }
+      const capped = ids.slice(0, MAX_TAGS_PER_TRANSACTION)
+      if (capped.length > 0) transactionTagIds.set(transactionId, capped)
+    }
+  }
+
   let insertedTransactions = 0
+  const insertedTransactionIds = new Set<string>()
   for (const batch of chunk(transactionRows, 200)) {
     const { data, error } = await supabase
       .from('transactions')
       .upsert(batch, { onConflict: 'id', ignoreDuplicates: true })
       .select('id')
     if (error) throw new Error(errorMessage(error))
-    insertedTransactions += (data ?? []).length
+    const inserted = (data ?? []) as any[]
+    insertedTransactions += inserted.length
+    for (const row of inserted) {
+      if (typeof row?.id === 'string') insertedTransactionIds.add(row.id)
+    }
+  }
+
+  if (transactionTagIds.size > 0) {
+    const tagLinkRows: { transaction_id: string; tag_id: string }[] = []
+    const seenTagLinks = new Set<string>()
+    for (const [transactionId, tagIds] of transactionTagIds) {
+      if (!insertedTransactionIds.has(transactionId)) continue
+      for (const tagId of tagIds) {
+        const linkKey = `${transactionId}:${tagId}`
+        if (seenTagLinks.has(linkKey)) continue
+        seenTagLinks.add(linkKey)
+        tagLinkRows.push({
+          transaction_id: transactionId,
+          tag_id: tagId
+        })
+      }
+    }
+    for (const batch of chunk(tagLinkRows, 200)) {
+      if (batch.length === 0) continue
+      const { error } = await supabase.from('transaction_tags').insert(batch)
+      if (error) {
+        throw new Error(`流水标签保存失败：${errorMessage(error)}`)
+      }
+    }
   }
 
   const planRows = planResolutions.map(({ plan, resolution }) => ({
@@ -1562,6 +2137,9 @@ export const importArchive = async (
     transactions: insertedTransactions,
     plans: insertedPlans,
     periods: importedPeriods,
-    fallbacks
+    fallbacks,
+    tagsCreated,
+    tagsResolved,
+    tagsSkipped
   }
 }

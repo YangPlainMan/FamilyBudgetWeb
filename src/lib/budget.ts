@@ -7,6 +7,7 @@ import {
   type LocalDate
 } from './date'
 import { canonicalId } from './categories'
+import type { TagRow } from './tags'
 
 export type BudgetPeriodKind = 'monthly' | 'annual'
 export type BudgetScope = 'monthlyTotal' | 'monthlyCategory' | 'annualTotal'
@@ -67,6 +68,8 @@ export interface TransactionRecord {
   currency: string
   source: string
   createdAt: string
+  /** Household-shared cross-cutting tags; always an array (may be empty). */
+  tags: TagRow[]
 }
 
 /** Shared shape written by the add/edit transaction form. */
@@ -76,6 +79,8 @@ export interface TransactionInput {
   categoryId: string
   note: string
   occurredOn: LocalDate
+  /** Selected tag ids (max 5). Undefined on updates keeps existing tags. */
+  tagIds?: string[]
 }
 
 export interface BudgetProjection {

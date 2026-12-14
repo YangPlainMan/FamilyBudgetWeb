@@ -47,15 +47,21 @@
 - 分类统计（柱状图 / 饼图切换）；点击饼图扇区在中心显示分类、占比、金额；
   统计页复用首页当月数据，由预算卡正文进入
 - 记一笔：支出 / 收入切换布局稳定，输入不触发 iOS 缩放
-- 首页直接编辑流水：点按条目即可修改金额、分类、收支、日期、备注或删除；
+- 流水标签（0011 migration）：家庭共享、独立于分类的交叉标签，
+  记一笔 / 编辑流水最多选 5 个；名称 1–20 字、同一家庭不区分大小写唯一；
+  首页/明细显示标签，支出与收入明细及分类明细支持按标签多选 OR 筛选；
+  统计页增加「标签」视图（净支出 = 支出 − 退款，排除收入/转账）
+- 标签管理：所有者/管理员在「账户 → 标签管理」新增、改名、设置 emoji/预设颜色、
+  归档/恢复；普通成员只能选择已有标签；无硬删除，归档名称仍占用唯一性
+- 首页直接编辑流水：点按条目即可修改金额、分类、收支、日期、备注、标签或删除；
   分类在上半屏，金额/日期/备注/删除固定悬浮在下半屏；
   所有者/管理员可编辑全部，普通成员只能编辑自己录入的流水
 - 分类统计只保留图表；逐笔流水按「支出 / 收入」拆分到独立明细页，
   从首页汇总卡直接进入，明细页拥有自己的月份状态，关闭后首页月份不变
-- JSON 导入（兼容 iOS 备份）/ 导出
-- CSV 导入：外部账单 + 本 App 备份 CSV
+- JSON 导入（兼容 iOS 备份）/ 导出；备份包含标签定义与流水标签名
+- CSV 导入：外部账单 + 本 App 备份 CSV；支持可选的 `Tags` 列
 - CSV 导出：全部流水导出为通用账单格式，可直接用 Excel / Numbers 打开，
-  也可再次导入本 App
+  也可再次导入本 App；有标签时增加可选 `Tags` 列
 - 家庭互动：
   - 邀请链接 / 邀请码，家人加入同一账本；
   - 成员列表、角色、我的称呼；
@@ -112,15 +118,18 @@ service_role / secret key 放进前端。
 1. iOS App：账户 → 导入/导出数据 → 导出 JSON 备份；
 2. 网页版：账户 → 导入/导出数据 → 导入 iOS JSON 备份；
 3. 导入会合并流水，并用备份里的预算快照替换对应周期；
-4. 网页版随时可以导出同结构 JSON。
+4. 网页版随时可以导出同结构 JSON（含标签时增加顶层 `tags` 定义与流水 `tags` 名称）；
+   没有标签的旧备份仍按原逻辑导入。
 
 也支持 CSV：
 
 - 外部账单 CSV：表头 `Date / Income Or Expenditure / Amount / Type / Remarks`；
+  可选第 6 列 `Tags`（分号分隔标签名，标签名不能包含 `;`）；
 - 本 App 备份 CSV：流水、预算计划、预算周期、账户四类，可一次多选；
 - 外部账单按文件内容生成稳定 ID，重复导入不会重复记账；
 - 导出流水 CSV：数据页 →「导出 CSV」，
   表头与外部账单导入一致，UTF-8 BOM 保证 Excel 中文正常显示；
+  仅当导出流水有标签时附加 `Tags` 列（无标签时仍为五列）；
 - 导出 / 导入的收支方向约定固定如下，可往返：
   - 支出 → `Income Or Expenditure=Expenditure`，金额正数；
   - 收入 → `Income Or Expenditure=Income`，金额正数；
@@ -246,7 +255,114 @@ where bp.household_id = '<HOUSEHOLD_ID>';
   `服饰鞋包` → 「服饰」；`其他购物` 没有唯一继任者，会回退到「其他支出」
   并在数据页提示数量；
 - 旧 `0009` 导出 CSV 的 `Type` 列因此仍可无损导入；新导出写 v2 稳定内部名；
-- 自有 CSV 仍保持五列格式，退款/转账方向约定不变（见上文）。
+- 旧五列 CSV（无 `Tags` 列）仍然兼容；有标签时追加可选 `Tags` 列，
+  无标签的导出行仍保持五列，退款/转账方向约定不变（见上文）。
+
+## 流水标签（0011 migration）
+
+标签是独立于分类树的家庭共享维度（例如 社交 / 节日 / 出差 / 旅行 / 报销），
+不改变分类预算、结转或分类统计口径。
+
+### 数据模型与权限
+
+- `public.tags`：`id`、`household_id`、`name`、`emoji`（默认 🏷️）、
+  `color`（`#RRGGBB`，默认 `#D9D9CC`）、`sort_order`、`archived_at`、
+  `created_by`、`created_at` / `updated_at`；
+- `public.transaction_tags`：`(transaction_id, tag_id)` 主键，删除流水级联、
+  删除标签 restrict；
+- 限制：每笔流水最多 **5** 个标签；名称去首尾空格后 1–20 字符；禁止控制字符与
+  分号 `;`；同一家庭按 `lower(btrim(name))` 不区分大小写唯一（归档行也占用）；
+  颜色必须 `#RRGGBB`；
+- RLS：标签 SELECT 仅家庭 active 成员，INSERT/UPDATE 仅所有者/管理员，
+  **无 DELETE 策略**（只能归档/恢复）；`transaction_tags` SELECT 仅流水所属家庭
+  active 成员，INSERT/DELETE 仅所有者/管理员或该流水创建者；
+- 触发器：`tags_guard` 校验形状/权限、家庭 ID 更新不可变、拒绝客户端删除；
+  `transaction_tags_guard` 校验流水/标签存在、同家庭、标签未归档、调用者权限，
+  锁定流水行后限制最多 5 个标签，拒绝 UPDATE；
+- 标签与关联表加入 `supabase_realtime`，前端订阅后刷新当前家庭数据（沿用节流与
+  请求序号防陈旧响应）。
+
+### 界面与行为
+
+- 记一笔 / 编辑流水：已选标签彩色 chip（emoji + 名称，可移除）；选择器只列出
+  活动标签；编辑旧流水时已归档标签仍显示但不能新选；最多 5 个时提示并禁用未选
+  项；表单内不能新建标签；
+- 账户 → 标签管理（仅所有者/管理员可见）：新增、改名、emoji、预设颜色、
+  归档/恢复、使用次数；普通成员没有管理入口，只能选择已有标签；无硬删除；
+- 首页流水最多显示 2 个紧凑标签 chip + `+N`；支出/收入明细与分类明细显示标签
+  chips；
+- 支出/收入明细与分类明细：按列表内出现的标签筛选，多选为 OR，默认「全部」，
+  可清除；筛选时显示筛选后的笔数与合计，无结果显示空状态；默认不筛选时合计与
+  首页一致；明细页月份切换与返回行为不变；
+- 统计页新增「标签」视图（与分类视图同一月份）：每标签净支出 = 支出 − 退款
+  （收入/转账不计），显示笔数，按净支出降序；包含仍有流水的归档标签；同一流水可
+  带多个标签，标签合计可能重叠/大于总支出，并在页面上注明；无带标签支出时为空状态。
+
+### 导入 / 导出
+
+- JSON：`ArchiveJson` 顶层可选 `tags: { name, emoji, color }[]`，流水可选
+  `tags?: string[]`（标签名）；`schemaVersion` 保持 1；旧备份无标签照常导入；
+- CSV：导出有标签时增加可选 `Tags` 列（分号分隔标签名）；外部/自有 CSV 导入在
+  存在 `Tags` 列时读取；缺少该列时按原规则导入；
+- 解析规则：按去首尾空格、不区分大小写的名称匹配已有标签；调用者为所有者/管理员
+  时自动创建缺失标签（JSON 使用备份里的 emoji/颜色，缺失或非法回退默认；
+  CSV 使用默认 🏷️ / `#D9D9CC`）；普通成员跳过未知标签并在导入结果中返回数量；
+  非法名称、归档标签不会写入新关联，绝不写入 null/损坏标签行；
+- 同一备份内重复的流水 ID：只取**第一条**作为流水行（按文件顺序确定性选择），
+  并把该 ID 所有重复行的标签名按出现顺序合并、按标签去重后最多保留 5 个，
+  不会产生重复 `(transaction_id, tag_id)` 或超过 5 个关联；
+- 目标家庭中已存在的流水 ID：upsert 会跳过该流水，**不会更新其标签关联**；
+  只有本次新插入的流水才会写入标签关联；
+- 归档标签的 JSON 往返限制：顶层 `tags` 定义只包含 `name / emoji / color`，
+  **不导出归档状态**；导入到新家庭时会创建为活动标签；若目标家庭已有同名
+  归档标签，则已有标签按名称计入 resolved，但不会附加到新导入的流水；
+- 导入结果返回 `tagsCreated`（新建）、`tagsResolved`（匹配已有标签，含归档）、
+  `tagsSkipped`（未知/非法名称跳过）并在数据页显示；分类解析与
+  “分类范围预算绝不写入空 category_id”规则不变。
+
+### 手动应用 0011（部署闸门）
+
+新前端会查询 `tags` / `transaction_tags`。**在 0011 成功执行并核对指纹之前，
+不要部署包含标签功能的前端。**
+
+1. 确认 `0009_category_tree.sql` 与 `0010_category_v2.sql` 已执行；
+2. 记录迁移前指纹（每户执行一次，迁移前后必须一致）：
+
+```sql
+select count(*) as rows,
+       coalesce(sum(amount_cents), 0) as amount_sum,
+       count(category_id) as with_category,
+       md5(string_agg(id::text || ':' || coalesce(category_id::text, '-'),
+                      ',' order by id)) as fingerprint
+from public.transactions
+where household_id = '<HOUSEHOLD_ID>';
+
+select count(*) as rows,
+       coalesce(sum(amount_cents), 0) as amount_sum,
+       count(category_id) as with_category,
+       md5(string_agg(id::text || ':' || coalesce(category_id::text, '-'),
+                      ',' order by id)) as fingerprint
+from public.budget_plans
+where household_id = '<HOUSEHOLD_ID>';
+
+select count(*) as rows,
+       coalesce(sum(amount_cents), 0) as amount_sum,
+       count(category_id) as with_category,
+       md5(string_agg(bi.id::text || ':' || coalesce(bi.category_id::text, '-'),
+                      ',' order by bi.id)) as fingerprint
+from public.budget_instances bi
+join public.budget_periods bp on bp.id = bi.period_id
+where bp.household_id = '<HOUSEHOLD_ID>';
+```
+
+3. 在 Supabase Dashboard → SQL Editor 完整执行
+   `supabase/migrations/0011_transaction_tags.sql`（或审核后 `supabase db push`）；
+   迁移单事务、可重复执行，只新增标签相关表/策略/触发器/索引/发布项，不写入
+   财务表；前置检查失败时整体回滚；
+4. 用同一组指纹查询核对 `transactions` / `budget_plans` / `budget_instances`
+   完全没变；
+5. 迁移文件头还包含 0009/0010 前置检查、期望状态、恢复说明与只读核对查询；
+6. 确认无误后再部署网页版；0011 未执行时标签查询会失败（刻意部署闸门）。
 
 ## 部署到 GitHub Pages
 
@@ -318,17 +434,21 @@ npm test
 BASE_PATH=/FamilyBudgetWeb/ npm run build
 ```
 
-本轮「分类体系 v2」实际执行：
+本轮「流水标签」实际执行：
 
 ```text
 npm run build -> 成功（tsc --noEmit + vite build + 生成 dist/404.html）
-npm test     -> 14 个测试文件、76 个用例全部通过
-                （含 0010 SQL/TS 模板逐字段对齐、11/34 + 4/7 计数、
-                 每父最多 4 叶子、其他生活折叠、收入模板不变、
-                 0009 旧名解析、折叠组有数据判断、缓存版本与旧行兼容）
+npm test     -> 17 个测试文件、105 个用例全部通过
+                （含标签校验/唯一/最多 5 个/归档语义、多选 OR 筛选、
+                 标签净支出统计与多标签重叠、CSV/JSON 标签往返、
+                 未知标签管理员创建与成员跳过、旧无标签备份、
+                 重复流水 ID 去重与合并标签上限、已存在流水 ID 不更新标签、
+                 归档标签导入限制、0011 级联删除/created_by/前置检查静态断言、
+                 缓存 v4 与旧 v3 忽略/清理；原有分类树/结转/聚合等全部通过）
+git diff --check -> 通过
 ```
 
-本轮未运行浏览器端回归（当前环境无浏览器），未对真实 Supabase 执行 0010；
+本轮未运行浏览器端回归（当前环境无浏览器），未对真实 Supabase 执行 0011；
 上一轮及更早的浏览器验证记录仍保留：登录、首页默认预算、记一笔、
 预算跟随分类合计（旧版联动年度 = 月度 × 12）、柱状图/饼图、JSON 导出/导入、
 iOS 备份迁移、外部 CSV 导入、本 App CSV 导入与重复导入去重、
@@ -339,9 +459,11 @@ CSV 导出与再导入回环、分类预算内部滑动、
 顶栏取消与保存分列两端、编辑流水日期框在 390px 视口下不溢出、
 静态启动页、按月缓存启动（阻断 REST 后仍能在 191ms 内显示首页）。
 
+上一轮分类体系 v2（0010）只做了数据库执行计数与单测核对，未做浏览器端验证。
+
 ## 性能
 
-以下为 2026-12-14 本轮构建与单测的实际条件，不做倍数承诺：
+以下为 2026-12-15 本轮构建与单测的实际条件，不做倍数承诺：
 
 - `Home` 的预算投影、收支合计、分类排序、按天分组和每天合计使用
   `useMemo`；打开/关闭弹窗或加载指示变化时，输入不变就不重算；
@@ -351,11 +473,12 @@ CSV 导出与再导入回环、分类预算内部滑动、
   每行扫描整月流水；退款按负数、转账排除、收入排除的语义保持不变；
 - 分类 `canonicalId` / `definitionFor` / 名称 / emoji / 颜色在模块加载时
   建立 Map，热路径没有线性 `find`；
-- `Stats`、`BudgetSettings`、`DataPage`、`FamilyPage`、`CategorySettings` 使用
-  `React.lazy` + `Suspense` 按需加载；
-  本次构建首屏 JS 为 526.76 kB（gzip 150.99 kB，仍有 >500 kB 提示），
-  五个页面分别输出 5.26 / 7.51 / 11.90 / 6.24 / 10.49 kB 的独立 chunk；
-  分类 v2 未新增运行时依赖；
+- `Stats`、`BudgetSettings`、`DataPage`、`FamilyPage`、`CategorySettings`、
+  `TagSettings` 使用 `React.lazy` + `Suspense` 按需加载；
+  本次构建首屏 JS 为 543.65 kB（gzip 155.64 kB，仍有 >500 kB 提示），
+  Stats / TagSettings / BudgetSettings / DataPage / FamilyPage / CategorySettings
+  分别输出 6.61 / 6.80 / 7.51 / 12.77 / 6.24 / 10.50 kB 的独立 chunk；
+  分类 v2 与流水标签均未新增运行时依赖；
 - PWA 构建正常，`navigateFallback: 'index.html'`、`dist/404.html`
   与 `vite.config.ts` 语义未改动；
 - 首页路径继续使用 `loadMonth(..., { includeAnnual: false })`；
@@ -384,3 +507,4 @@ CSV 导出与再导入回环、分类预算内部滑动、
 - 需要用户手动执行并核对指纹后再部署前端：
   - `supabase/migrations/0009_category_tree.sql`
   - `supabase/migrations/0010_category_v2.sql`（必须先于 v2 前端部署）
+  - `supabase/migrations/0011_transaction_tags.sql`（必须先于标签功能前端部署）

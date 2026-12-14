@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { canonicalId, displayName, emojiFor } from '../lib/categories'
 import {
   projectWithSpending,
@@ -15,6 +15,12 @@ import {
 import type { CategoryRollover, CategoryRow } from '../lib/data'
 import { netExpenseCents } from '../lib/aggregate'
 import {
+  collectTagsInTransactions,
+  filterTransactionsByTagIds,
+  tagColor,
+  tagEmoji
+} from '../lib/tags'
+import {
   money,
   moneyWithSign,
   monthTitle,
@@ -26,6 +32,7 @@ import {
   transactionTimeLabel
 } from '../lib/transactions'
 import { CloseIcon } from './Icons'
+import TagChips from './TagChips'
 
 interface CategoryDetailProps {
   budget: Budget
@@ -66,7 +73,46 @@ export default function CategoryDetail({
       ),
     [transactions, budget.categoryId, categoryKey]
   )
-  const groups = useMemo(() => groupTransactionsByDay(items), [items])
+  const filterTags = useMemo(() => collectTagsInTransactions(items), [items])
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
+
+  useEffect(() => {
+    setSelectedTagIds([])
+  }, [
+    categoryKey,
+    budget.period.start.year,
+    budget.period.start.month,
+    budget.period.start.day
+  ])
+
+  useEffect(() => {
+    setSelectedTagIds((current) => {
+      const valid = new Set(filterTags.map((tag) => tag.id))
+      const next = current.filter((id) => valid.has(id))
+      return next.length === current.length ? current : next
+    })
+  }, [filterTags])
+
+  const filteredItems = useMemo(
+    () => filterTransactionsByTagIds(items, selectedTagIds),
+    [items, selectedTagIds]
+  )
+  const filteredTotal = useMemo(
+    () => netExpenseCents(filteredItems),
+    [filteredItems]
+  )
+  const filterActive = selectedTagIds.length > 0
+  const toggleTagFilter = (tagId: string) => {
+    setSelectedTagIds((current) =>
+      current.includes(tagId)
+        ? current.filter((id) => id !== tagId)
+        : [...current, tagId]
+    )
+  }
+  const groups = useMemo(
+    () => groupTransactionsByDay(filteredItems),
+    [filteredItems]
+  )
   const monthlyAvailable = Math.max(
     0,
     rollover?.monthlyAvailableCents ?? budget.amountCents
@@ -149,9 +195,59 @@ export default function CategoryDetail({
           </div>
         </section>
 
+        {filterTags.length > 0 && (
+          <section className="tag-filter panel" aria-label="按标签筛选">
+            <div className="tag-filter-head">
+              <span className="picker-heading">按标签筛选</span>
+              {filterActive && (
+                <button
+                  type="button"
+                  className="text-button accent tag-filter-clear"
+                  onClick={() => setSelectedTagIds([])}
+                >
+                  清除筛选
+                </button>
+              )}
+            </div>
+            <div className="tag-filter-chips">
+              <button
+                type="button"
+                className={`tag-filter-chip ${!filterActive ? 'active' : ''}`}
+                aria-pressed={!filterActive}
+                onClick={() => setSelectedTagIds([])}
+              >
+                全部
+              </button>
+              {filterTags.map((tag) => {
+                const selected = selectedTagIds.includes(tag.id)
+                return (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    className={`tag-filter-chip ${selected ? 'active' : ''}`}
+                    aria-pressed={selected}
+                    style={selected ? { background: tagColor(tag) } : undefined}
+                    onClick={() => toggleTagFilter(tag.id)}
+                  >
+                    <span aria-hidden="true">{tagEmoji(tag)}</span> {tag.name}
+                  </button>
+                )
+              })}
+            </div>
+            {filterActive && (
+              <p className="tag-filter-summary" role="status">
+                筛选结果：{filteredItems.length} 笔 · 净支出合计{' '}
+                {moneyWithSign(filteredTotal)}
+              </p>
+            )}
+          </section>
+        )}
+
         {groups.length === 0 ? (
           <p className="muted empty-state">
-            这个分类本月还没有花销记录
+            {items.length > 0 && filterActive
+              ? '没有符合所选标签的流水'
+              : '这个分类本月还没有花销记录'}
           </p>
         ) : (
           <section className="records detail-records">
@@ -198,6 +294,7 @@ export default function CategoryDetail({
                               {transactionTimeLabel(transaction.occurredAt)}
                               {recorder ? ` · ${recorder}` : ''}
                             </span>
+                            <TagChips tags={transaction.tags ?? []} />
                           </div>
                           <span
                             className={`transaction-amount ${

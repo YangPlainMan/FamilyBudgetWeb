@@ -5,6 +5,10 @@ import {
   isoDateTime,
   type LocalDate
 } from './date'
+import {
+  parseTagNameList,
+  serializeTagNameList
+} from './tags'
 
 type Row = string[]
 
@@ -30,6 +34,8 @@ export interface CsvExportTransaction {
   amountCents: number
   category?: string | null
   note?: string | null
+  /** Tag names; exported as a semicolon-separated Tags column when present. */
+  tags?: string[] | null
 }
 
 const csvField = (value: string) =>
@@ -53,8 +59,18 @@ const csvField = (value: string) =>
 export const transactionsToExternalCsv = (
   transactions: CsvExportTransaction[]
 ): string => {
+  const hasTagsColumn = transactions.some(
+    (transaction) => (transaction.tags?.length ?? 0) > 0
+  )
   const lines = [
-    ['Date', 'Income Or Expenditure', 'Amount', 'Type', 'Remarks']
+    [
+      'Date',
+      'Income Or Expenditure',
+      'Amount',
+      'Type',
+      'Remarks',
+      ...(hasTagsColumn ? ['Tags'] : [])
+    ]
       .map(csvField)
       .join(',')
   ]
@@ -79,17 +95,17 @@ export const transactionsToExternalCsv = (
       transaction.type === 'refund' && transaction.amountCents > 0
         ? `-${value}`
         : value
-    lines.push(
-      [
-        isoDate(transaction.occurredOn),
-        flow,
-        amount,
-        transaction.category ?? 'Others',
-        transaction.note ?? ''
-      ]
-        .map(csvField)
-        .join(',')
-    )
+    const fields = [
+      isoDate(transaction.occurredOn),
+      flow,
+      amount,
+      transaction.category ?? 'Others',
+      transaction.note ?? ''
+    ]
+    if (hasTagsColumn) {
+      fields.push(serializeTagNameList(transaction.tags))
+    }
+    lines.push(fields.map(csvField).join(','))
   }
 
   return `\uFEFF${lines.join('\r\n')}\r\n`
@@ -277,6 +293,7 @@ const parseExternalCSV = async (text: string): Promise<ArchiveJson> => {
   const amountIndex = headerIndex(header, 'amount')
   const categoryIndex = headerIndex(header, 'type')
   const noteIndex = headerIndex(header, 'remarks')
+  const tagsIndex = headerIndex(header, 'tags')
 
   if (dateIndex < 0 || amountIndex < 0) {
     throw new Error('外部 CSV 缺少 Date 或 Amount 列')
@@ -310,6 +327,7 @@ const parseExternalCSV = async (text: string): Promise<ArchiveJson> => {
 
     const category = cell(row, categoryIndex) || 'Others'
     const note = cell(row, noteIndex)
+    const tagNames = parseTagNameList(cell(row, tagsIndex))
     const id = uuidFromHash(await sha256Hex(`${fileHash}:${index}`))
 
     transactions.push({
@@ -323,7 +341,8 @@ const parseExternalCSV = async (text: string): Promise<ArchiveJson> => {
       account: 'Imported',
       currency: 'CNY',
       source: 'csv',
-      createdAt: occurredAt
+      createdAt: occurredAt,
+      ...(tagNames.length > 0 ? { tags: tagNames } : {})
     })
   }
 
@@ -354,6 +373,7 @@ const parseOwnTransactions = (rows: Row[]): ArchiveJson => {
   const currencyIndex = idx('currency')
   const sourceIndex = idx('source')
   const createdAtIndex = idx('created_at')
+  const tagsIndex = idx('tags')
 
   const transactions: any[] = []
   for (let index = 1; index < rows.length; index += 1) {
@@ -366,6 +386,7 @@ const parseOwnTransactions = (rows: Row[]): ArchiveJson => {
     const amount = Number(cell(row, amountIndex))
     if (!Number.isFinite(amount)) continue
     const occurredAt = cell(row, occurredAtIndex) || `${occurredOnText}T00:00:00Z`
+    const tagNames = parseTagNameList(cell(row, tagsIndex))
     transactions.push({
       id,
       occurredAt,
@@ -377,7 +398,8 @@ const parseOwnTransactions = (rows: Row[]): ArchiveJson => {
       account: cell(row, accountIndex) || 'Default',
       currency: cell(row, currencyIndex) || 'CNY',
       source: cell(row, sourceIndex) || 'csv',
-      createdAt: cell(row, createdAtIndex) || occurredAt
+      createdAt: cell(row, createdAtIndex) || occurredAt,
+      ...(tagNames.length > 0 ? { tags: tagNames } : {})
     })
   }
 

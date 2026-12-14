@@ -2076,3 +2076,341 @@ button.budget-category-toggle {
     padding-bottom: 40px;
   }
 }
+
+/* ---------- transaction tags ---------- */
+
+.tag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tag-chips.compact {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.tag-chips.compact .tag-chip {
+  flex: 0 1 auto;
+  max-width: 92px;
+}
+
+.tag-chip.archived {
+  opacity: 0.65;
+  border-style: dashed;
+}
+
+.tag-chip-emoji {
+  flex: 0 0 auto;
+}
+
+.tag-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag-chip-more {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 0 2px;
+}
+
+.tag-picker-section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tag-selected-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tag-select-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 4px 2px 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  font-size: 13px;
+  color: var(--text);
+  min-width: 0;
+}
+
+.tag-select-chip.archived {
+  opacity: 0.7;
+  border-style: dashed;
+}
+
+.tag-select-chip .tag-chip-name {
+  max-width: 170px;
+}
+
+.tag-remove-button {
+  flex: 0 0 auto;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font-size: 18px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.tag-picker-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tag-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: rgba(255, 255, 255, 0.82);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.tag-option.selected {
+  border-color: var(--coral);
+  font-weight: 600;
+}
+
+.tag-option:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.tag-option .tag-chip-name {
+  max-width: 160px;
+}
+
+.tag-limit-hint {
+  margin: 0;
+}
+
+.tag-filter {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  min-width: 0;
+}
+
+.tag-filter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tag-filter-head .picker-heading {
+  margin-bottom: 0;
+}
+
+.tag-filter-clear {
+  min-height: 44px;
+  padding: 0 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tag-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tag-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: rgba(255, 255, 255, 0.82);
+  color: var(--text);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag-filter-chip.active {
+  border-color: var(--coral);
+  background: var(--coral-soft);
+  font-weight: 600;
+}
+
+.tag-filter-summary {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.tag-remove-button:focus-visible,
+.tag-option:focus-visible,
+.tag-filter-chip:focus-visible,
+.tag-filter-clear:focus-visible,
+.tag-manage-actions .mini-button:focus-visible,
+.tag-edit-actions .mini-button:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: 2px;
+}
+
+.stats-mode {
+  margin-bottom: 0;
+}
+
+.stats-tag-note {
+  line-height: 1.45;
+}
+
+.tag-stats-list {
+  display: grid;
+  gap: 10px;
+}
+
+.tag-stat-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tag-stat-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+}
+
+.tag-stat-main > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag-stat-amount {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tag-stat-amount.income {
+  color: var(--blue);
+}
+
+.tag-settings .tag-form {
+  margin-top: 10px;
+}
+
+.tag-settings input,
+.tag-settings select {
+  /* >=16px prevents iOS Safari from zooming on focus. */
+  font-size: 16px;
+}
+
+.tag-manage-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.tag-manage-block {
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+}
+
+.tag-manage-block:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.tag-manage-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  min-width: 0;
+}
+
+.tag-manage-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.tag-manage-name {
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag-manage-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.tag-edit-form {
+  margin-top: 4px;
+}
+
+.tag-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+@media (max-width: 390px) {
+  .tag-manage-actions {
+    gap: 2px;
+  }
+
+  .tag-select-chip .tag-chip-name {
+    max-width: 130px;
+  }
+}

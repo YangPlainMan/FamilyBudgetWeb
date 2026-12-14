@@ -20,6 +20,7 @@ interface AccountMenuProps {
   onOpenBudget: () => void
   onOpenData: () => void
   onOpenCategories: () => void
+  onOpenTags: () => void
   onCheckUpdate: () => void
   onForceRefresh: () => void
   onSignOut: () => void
@@ -39,6 +40,7 @@ export default function AccountMenu({
   onOpenBudget,
   onOpenData,
   onOpenCategories,
+  onOpenTags,
   onCheckUpdate,
   onForceRefresh,
   onSignOut
@@ -80,6 +82,12 @@ export default function AccountMenu({
             <button className="menu-row" onClick={onOpenCategories}>
               <SettingsIcon />
               <span>分类管理</span>
+            </button>
+          )}
+          {canManage && (
+            <button className="menu-row" onClick={onOpenTags}>
+              <SettingsIcon />
+              <span>标签管理</span>
             </button>
           )}
           <button className="menu-row" onClick={onOpenData}>

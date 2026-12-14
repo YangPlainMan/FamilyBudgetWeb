@@ -1,5 +1,11 @@
 import { useRef, useState } from 'react'
-import { exportArchive, importArchive, type ArchiveJson, type Household } from '../lib/data'
+import {
+  exportArchive,
+  importArchive,
+  type ArchiveJson,
+  type Household,
+  type ImportResult
+} from '../lib/data'
 import {
   archiveFromCSVFiles,
   transactionsToExternalCsv
@@ -19,6 +25,14 @@ const timestamp = () => {
   return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(
     now.getHours()
   )}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+}
+
+const tagImportSummary = (result: ImportResult): string => {
+  const parts: string[] = []
+  if (result.tagsCreated > 0) parts.push(`新建 ${result.tagsCreated} 个`)
+  if (result.tagsResolved > 0) parts.push(`匹配 ${result.tagsResolved} 个`)
+  if (result.tagsSkipped > 0) parts.push(`跳过 ${result.tagsSkipped} 个未知/无效标签`)
+  return parts.length > 0 ? ` 标签：${parts.join('，')}。` : ''
 }
 
 export default function DataPage({
@@ -101,7 +115,8 @@ export default function DataPage({
         `CSV 导入完成：${result.transactions} 条流水，${result.plans} 条预算计划，${result.periods} 个预算周期。` +
           (result.fallbacks > 0
             ? `其中 ${result.fallbacks} 条无法识别分类，已归入「其他/其他收入」。`
-            : '')
+            : '') +
+          tagImportSummary(result)
       )
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -124,7 +139,8 @@ export default function DataPage({
         `导入完成：${result.transactions} 条流水，${result.plans} 条预算计划，${result.periods} 个预算周期。` +
           (result.fallbacks > 0
             ? `其中 ${result.fallbacks} 条无法识别分类，已归入「其他/其他收入」。`
-            : '')
+            : '') +
+          tagImportSummary(result)
       )
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -169,8 +185,10 @@ export default function DataPage({
             }}
           />
           <p className="muted small">
-            JSON 与 iOS App 的备份结构一致，包含流水、预算计划和预算周期快照。
+            JSON 与 iOS App 的备份结构一致，包含流水、预算计划和预算周期快照；
+            有标签时还包含标签定义和流水标签名。旧备份没有标签也可正常导入。
             导入是合并模式，不会删除云端已有数据；建议导入前先导出一份。
+            未知标签仅所有者/管理员可自动创建，普通成员会跳过并提示数量。
           </p>
         </section>
 
@@ -186,7 +204,8 @@ export default function DataPage({
           </button>
           <p className="muted small">
             导出当前家庭全部流水，表头为
-            Date / Income Or Expenditure / Amount / Type / Remarks，
+            Date / Income Or Expenditure / Amount / Type / Remarks；
+            有标签时增加可选的 Tags 列（分号分隔标签名），
             与外部账单导入格式一致；UTF-8 BOM 保证 Excel 打开中文不乱码。
             支出 / 收入为正数；退款输出为 Expenditure 负数；
             转账输出为 Transfer，不计入支出或收入。
@@ -216,8 +235,10 @@ export default function DataPage({
           />
           <p className="muted small">
             外部账单表头：Date / Income Or Expenditure / Amount / Type / Remarks；
+            可包含可选的 Tags 列（分号分隔标签名）。
             本 App 备份支持流水、预算计划、预算周期、账户四类 CSV，可一次多选。
-            导入是合并模式，外部账单会按文件内容生成稳定 ID 去重。
+            导入是合并模式，外部账单会按文件内容生成稳定 ID 去重；
+            未知标签仅所有者/管理员可自动创建，普通成员会跳过并提示数量。
           </p>
         </section>
 
