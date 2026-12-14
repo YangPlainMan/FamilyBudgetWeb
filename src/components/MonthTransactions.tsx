@@ -2,8 +2,10 @@ import { useMemo, useRef, type TouchEvent } from 'react'
 import { displayName, emojiFor } from '../lib/categories'
 import type { TransactionRecord } from '../lib/budget'
 import type { MonthData } from '../lib/data'
+import { netExpenseCents, sumByType } from '../lib/aggregate'
 import {
   money,
+  moneyWithSign,
   monthTitle,
   shortDateLabel,
   weekdayLabel,
@@ -51,14 +53,17 @@ export default function MonthTransactions({
   const isExpense = type === 'expense'
   const items = useMemo(
     () =>
-      (data?.transactions ?? []).filter(
-        (transaction) => transaction.type === type
+      (data?.transactions ?? []).filter((transaction) =>
+        isExpense
+          ? transaction.type === 'expense' || transaction.type === 'refund'
+          : transaction.type === 'income'
       ),
-    [data, type]
+    [data, isExpense]
   )
-  const total = items.reduce(
-    (sum, transaction) => sum + transaction.amountCents,
-    0
+  // Expense detail is net of refunds so its total matches Home and Stats.
+  const total = useMemo(
+    () => (isExpense ? netExpenseCents(items) : sumByType(items, 'income')),
+    [items, isExpense]
   )
   const groups = useMemo(() => groupTransactionsByDay(items), [items])
   const touchStart = useRef<{ x: number; y: number } | null>(null)
@@ -152,7 +157,7 @@ export default function MonthTransactions({
                   isExpense ? 'expense' : 'income'
                 }`}
               >
-                ¥{money(total)}
+                {moneyWithSign(total)}
               </strong>
             </div>
 
@@ -165,10 +170,9 @@ export default function MonthTransactions({
             ) : (
               <section className="records detail-records">
                 {groups.map((group) => {
-                  const dayTotal = group.items.reduce(
-                    (sum, transaction) => sum + transaction.amountCents,
-                    0
-                  )
+                  const dayTotal = isExpense
+                    ? netExpenseCents(group.items)
+                    : sumByType(group.items, 'income')
                   return (
                     <div className="day-group" key={group.key}>
                       <div className="day-header">
@@ -178,7 +182,7 @@ export default function MonthTransactions({
                         </span>
                         <span className="day-totals">
                           <span className={isExpense ? 'expense' : 'income'}>
-                            合计 ¥{money(dayTotal)}
+                            合计 {moneyWithSign(dayTotal)}
                           </span>
                         </span>
                       </div>
@@ -188,6 +192,10 @@ export default function MonthTransactions({
                             ? memberNames[transaction.createdBy]
                             : ''
                           const editable = canEditTransaction(transaction)
+                          // Refunds appear in the expense detail with a `+`
+                          // sign so the listed rows add up to the net total.
+                          const positive =
+                            !isExpense || transaction.type === 'refund'
                           const content = (
                             <>
                               <span className="emoji-bubble">
@@ -207,10 +215,10 @@ export default function MonthTransactions({
                               </div>
                               <span
                                 className={`transaction-amount ${
-                                  isExpense ? '' : 'income'
+                                  positive ? 'income' : ''
                                 }`}
                               >
-                                {isExpense ? '-' : '+'}¥
+                                {positive ? '+' : '-'}¥
                                 {money(transaction.amountCents)}
                               </span>
                               {editable && (

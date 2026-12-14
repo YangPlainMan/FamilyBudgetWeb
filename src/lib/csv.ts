@@ -1,5 +1,10 @@
 import type { ArchiveJson } from './data'
-import { isoDateTime } from './date'
+import {
+  isValidLocalDate,
+  isoDate,
+  isoDateTime,
+  type LocalDate
+} from './date'
 
 type Row = string[]
 
@@ -30,14 +35,15 @@ export interface CsvExportTransaction {
 const csvField = (value: string) =>
   /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
 
-const pad2 = (value: number) => String(value).padStart(2, '0')
-
-const csvDate = (date: CsvExportTransaction['occurredOn']) =>
-  `${date.year}-${pad2(date.month)}-${pad2(date.day)}`
-
 /**
  * Export transactions in the same header format accepted by the external CSV
  * importer. A UTF-8 BOM keeps Chinese text readable when opened in Excel.
+ *
+ * Direction convention (round-trips through parseExternalCSV):
+ * - expense   -> Expenditure, positive amount
+ * - income    -> Income, positive amount
+ * - refund    -> Expenditure, negative amount (offsets an expense)
+ * - transfer  -> Transfer, positive amount (internal movement)
  */
 export const transactionsToExternalCsv = (
   transactions: CsvExportTransaction[]
@@ -49,19 +55,28 @@ export const transactionsToExternalCsv = (
   ]
 
   const sorted = [...transactions].sort((left, right) => {
-    const leftDate = csvDate(left.occurredOn)
-    const rightDate = csvDate(right.occurredOn)
+    const leftDate = isoDate(left.occurredOn)
+    const rightDate = isoDate(right.occurredOn)
     if (leftDate !== rightDate) return leftDate < rightDate ? -1 : 1
     if (left.occurredAt === right.occurredAt) return 0
     return left.occurredAt < right.occurredAt ? -1 : 1
   })
 
   for (const transaction of sorted) {
-    const flow = transaction.type === 'income' ? 'Income' : 'Expenditure'
-    const amount = (transaction.amountCents / 100).toFixed(2)
+    const flow =
+      transaction.type === 'income'
+        ? 'Income'
+        : transaction.type === 'transfer'
+          ? 'Transfer'
+          : 'Expenditure'
+    const value = (transaction.amountCents / 100).toFixed(2)
+    const amount =
+      transaction.type === 'refund' && transaction.amountCents > 0
+        ? `-${value}`
+        : value
     lines.push(
       [
-        csvDate(transaction.occurredOn),
+        isoDate(transaction.occurredOn),
         flow,
         amount,
         transaction.category ?? 'Others',
@@ -152,32 +167,68 @@ const headerIndex = (header: Row, name: string) =>
 const cell = (row: Row, index: number) =>
   index >= 0 ? (row[index] ?? '').trim() : ''
 
-const parseDateObject = (value: string) => {
-  const [year, month, day] = value.slice(0, 10).split('-').map(Number)
-  if (!year || !month || !day) return null
-  return { year, month, day }
+/**
+ * Import-only date parser. External/legacy CSVs may use `YYYY-M-D` while the
+ * app writes `YYYY-MM-DD`; both are accepted here, but the calendar date must
+ * still be real. Form/API writes keep using the strict `parseDateInput`.
+ */
+const parseImportDateParts = (
+  value: string
+): { date: LocalDate; rest: string } | null => {
+  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})(.*)$/.exec(value.trim())
+  if (!match) return null
+  const date = {
+    year: Number(match[1]),
+    month: Number(match[2]),
+    day: Number(match[3])
+  }
+  // Import builds `YYYY-MM-DDT...+08:00` strings. Leading-zero years such as
+  // 0202 become an unpadded "202-..." with isoDate and produce Invalid Date,
+  // so reject them here and skip the row instead of aborting the file.
+  if (date.year < 1000 || !isValidLocalDate(date)) return null
+  return { date, rest: match[4].trim() }
 }
 
-const isoFromDateParts = (value: string) => {
-  const date = parseDateObject(value)
-  if (!date) return null
-  return `${String(date.year).padStart(4, '0')}-${String(date.month).padStart(
-    2,
-    '0'
-  )}-${String(date.day).padStart(2, '0')}`
+const dateObject = (value: string): LocalDate | null => {
+  const parsed = parseImportDateParts(value)
+  return parsed ? parsed.date : null
 }
 
-const dateObject = (value: string) => {
-  const date = parseDateObject(value)
-  if (!date) throw new Error(`日期无效：${value}`)
-  return date
+/**
+ * Import-only time normalization. Accepts `H:MM`, `HH:MM`, `H:MM:SS` and
+ * `HH:MM:SS`; anything else (zones, trailing text, out-of-range values) falls
+ * back to midnight so one malformed row cannot abort the whole file.
+ */
+const normalizeImportTime = (value: string): string => {
+  const trimmed = value.replace(/^T/i, '').trim()
+  const match = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(trimmed)
+  if (!match) return '00:00:00'
+  const hour = Number(match[1])
+  const minute = Number(match[2])
+  const second = Number(match[3] ?? '0')
+  if (hour > 23 || minute > 59 || second > 59) return '00:00:00'
+  return [hour, minute, second]
+    .map((part) => String(part).padStart(2, '0'))
+    .join(':')
 }
 
-const amountCents = (value: string) => {
+const importOccurredAt = (datePart: string, rest: string): string | null => {
+  const candidate = new Date(
+    `${datePart}T${normalizeImportTime(rest)}+08:00`
+  )
+  const safe = Number.isNaN(candidate.getTime())
+    ? new Date(`${datePart}T00:00:00+08:00`)
+    : candidate
+  if (Number.isNaN(safe.getTime())) return null
+  return isoDateTime(safe)
+}
+
+/** Signed cents, so negative expenditure can round-trip as a refund. */
+const signedAmountCents = (value: string) => {
   const cleaned = value.replace(/[,\s¥￥]/g, '')
   const number = Number(cleaned)
   if (!Number.isFinite(number)) return null
-  return Math.round(Math.abs(number) * 100)
+  return Math.round(number * 100)
 }
 
 const sha256Hex = async (text: string): Promise<string> => {
@@ -234,15 +285,23 @@ const parseExternalCSV = async (text: string): Promise<ArchiveJson> => {
     const dateText = cell(row, dateIndex)
     if (!dateText || normalize(dateText) === 'total') continue
     const flow = normalize(cell(row, flowIndex))
-    const cents = amountCents(cell(row, amountIndex))
-    if (cents === null) continue
+    const signedCents = signedAmountCents(cell(row, amountIndex))
+    if (signedCents === null) continue
 
-    const datePart = isoFromDateParts(dateText)
-    if (!datePart) continue
-    const timePart = dateText.slice(10).trim() || '00:00:00'
-    const occurredAt = isoDateTime(
-      new Date(`${datePart}T${timePart || '00:00:00'}+08:00`)
-    )
+    const parsedDate = parseImportDateParts(dateText)
+    if (!parsedDate) continue
+    const datePart = isoDate(parsedDate.date)
+    const occurredAt = importOccurredAt(datePart, parsedDate.rest)
+    if (!occurredAt) continue
+
+    // Negative expenditure means the money came back (refund).
+    const type = flow.includes('transfer')
+      ? 'transfer'
+      : flow.includes('income')
+        ? 'income'
+        : signedCents < 0
+          ? 'refund'
+          : 'expense'
 
     const category = cell(row, categoryIndex) || 'Others'
     const note = cell(row, noteIndex)
@@ -251,9 +310,9 @@ const parseExternalCSV = async (text: string): Promise<ArchiveJson> => {
     transactions.push({
       id,
       occurredAt,
-      occurredOn: dateObject(datePart),
-      type: flow.includes('income') ? 'income' : 'expense',
-      amountCents: cents,
+      occurredOn: parsedDate.date,
+      type,
+      amountCents: Math.abs(signedCents),
       category,
       note,
       account: 'Imported',
@@ -297,13 +356,15 @@ const parseOwnTransactions = (rows: Row[]): ArchiveJson => {
     const id = cell(row, ids)
     const occurredOnText = cell(row, occurredOnIndex)
     if (!id || !occurredOnText) continue
+    const occurredOn = dateObject(occurredOnText)
+    if (!occurredOn) continue
     const amount = Number(cell(row, amountIndex))
     if (!Number.isFinite(amount)) continue
     const occurredAt = cell(row, occurredAtIndex) || `${occurredOnText}T00:00:00Z`
     transactions.push({
       id,
       occurredAt,
-      occurredOn: dateObject(occurredOnText),
+      occurredOn,
       type: cell(row, typeIndex),
       amountCents: Math.round(amount),
       category: cell(row, categoryIndex) || 'Others',
@@ -342,13 +403,15 @@ const parseOwnPlans = (rows: Row[]): ArchiveJson => {
     const effectiveFrom = cell(row, effective)
     const amount = Number(cell(row, amounts))
     if (!id || !scope || !effectiveFrom || !Number.isFinite(amount)) continue
+    const effectiveFromDate = dateObject(effectiveFrom)
+    if (!effectiveFromDate) continue
     const category = cell(row, categories)
     plans.push({
       id,
       scope,
       ...(category ? { category } : {}),
       amountCents: Math.round(amount),
-      effectiveFrom: dateObject(effectiveFrom),
+      effectiveFrom: effectiveFromDate,
       active: ['1', 'true', 'yes', 'y'].includes(normalize(cell(row, actives)))
     })
   }
@@ -386,10 +449,14 @@ const parseOwnBudgets = (rows: Row[]): ArchiveJson => {
     if (!kind || !startText || !endText || !budgetID || !scope) continue
     if (!Number.isFinite(amount)) continue
 
+    const start = dateObject(startText)
+    const end = dateObject(endText)
+    if (!start || !end) continue
+
     const period = {
       kind,
-      start: dateObject(startText),
-      end: dateObject(endText)
+      start,
+      end
     }
     const key = `${kind}:${startText}:${endText}`
     const snapshot = periods.get(key) ?? { period, budgets: [] }

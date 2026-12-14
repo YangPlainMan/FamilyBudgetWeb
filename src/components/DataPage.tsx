@@ -181,8 +181,9 @@ export default function DataPage({
           <p className="muted small">
             导出当前家庭全部流水，表头为
             Date / Income Or Expenditure / Amount / Type / Remarks，
-            与外部账单导入格式一致；UTF-8 BOM 保证 Excel 打开中文不乱码，
-            退款等负数金额保留负号。
+            与外部账单导入格式一致；UTF-8 BOM 保证 Excel 打开中文不乱码。
+            支出 / 收入为正数；退款输出为 Expenditure 负数；
+            转账输出为 Transfer，不计入支出或收入。
           </p>
         </section>
 

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { categorySpendingFrom } from '../lib/data'
-import { money } from '../lib/date'
+import { netExpenseCents } from '../lib/aggregate'
+import { moneyWithSign } from '../lib/date'
 import type { TransactionRecord } from '../lib/budget'
 import { SpendingBarChart, SpendingPieChart } from './Charts'
 import { CloseIcon } from './Icons'
@@ -17,7 +18,11 @@ export default function Stats({ transactions, title, onClose }: StatsProps) {
     () => categorySpendingFrom(transactions),
     [transactions]
   )
-  const total = items.reduce((sum, item) => sum + item.cents, 0)
+  // Same net definition as Home and the expense detail: expense - refund.
+  const total = useMemo(
+    () => netExpenseCents(transactions),
+    [transactions]
+  )
 
   return (
     <div className="modal-page">
@@ -35,7 +40,7 @@ export default function Stats({ transactions, title, onClose }: StatsProps) {
           <>
             <div className="stats-total">
               <span>支出合计</span>
-              <strong>¥{money(total)}</strong>
+              <strong>{moneyWithSign(total)}</strong>
             </div>
 
             <div className="segmented">

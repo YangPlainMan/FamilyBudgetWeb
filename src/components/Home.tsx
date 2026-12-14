@@ -1,16 +1,18 @@
+import { useMemo } from 'react'
 import {
   categoryBudgets as categoryBudgetList,
   monthlyTotal,
-  project,
+  projectWithSpending,
+  spendingIndex,
   type Budget,
   type BudgetCycleSettings,
   type TransactionRecord
 } from '../lib/budget'
 import type { MonthData, Household } from '../lib/data'
 import {
-  compareDates,
   daysBetween,
   money,
+  moneyWithSign,
   monthTitle,
   todayLocal,
   weekdayLabel,
@@ -23,6 +25,7 @@ import {
   displayName,
   emojiFor
 } from '../lib/categories'
+import { netExpenseCents, sumByType } from '../lib/aggregate'
 import {
   groupTransactionsByDay,
   transactionTimeLabel
@@ -51,11 +54,6 @@ interface HomeProps {
   onOpenAccount: () => void
 }
 
-const sumByType = (transactions: TransactionRecord[], type: 'expense' | 'income') =>
-  transactions
-    .filter((transaction) => transaction.type === type)
-    .reduce((total, transaction) => total + transaction.amountCents, 0)
-
 export default function Home({
   household,
   monthData,
@@ -78,33 +76,102 @@ export default function Home({
   onOpenAccount
 }: HomeProps) {
   const period = monthData.monthly?.period
-  const totalBudget = monthlyTotal(monthData.monthly)
-  const projection = totalBudget
-    ? project(totalBudget, monthData.transactions)
-    : null
-  const expenseCents = sumByType(monthData.transactions, 'expense')
-  const incomeCents = sumByType(monthData.transactions, 'income')
-  const categories = categoryBudgetList(monthData.monthly)
-    .filter((budget) => Boolean(budget.category) && budget.amountCents > 0)
-    .sort((left, right) => {
-      // Largest category budgets first; the fixed-height scroll box shows the
-      // top rows without pushing the transaction list far down the page.
-      if (left.amountCents !== right.amountCents) {
-        return right.amountCents - left.amountCents
-      }
-      const leftOrder = definitionFor(left.category ?? '')?.sortOrder ?? 999
-      const rightOrder = definitionFor(right.category ?? '')?.sortOrder ?? 999
-      return leftOrder - rightOrder
-    })
-  const daysLeft =
-    period && isCurrent
-      ? Math.max(0, daysBetween(todayLocal(), period.end))
-      : 0
-  const dailyAvailable =
-    projection && daysLeft > 0
-      ? Math.max(0, Math.floor(projection.remainingCents / daysLeft))
-      : 0
-  const groups = groupTransactionsByDay(monthData.transactions)
+
+  // Build the spending index once; every budget row reuses it instead of
+  // rescanning the month. Opening/closing modals re-renders Home, but these
+  // memos keep the derived values stable while the inputs are unchanged.
+  const spending = useMemo(
+    () => spendingIndex(monthData.transactions, period),
+    [monthData.transactions, period]
+  )
+  const totalBudget = useMemo(
+    () => monthlyTotal(monthData.monthly),
+    [monthData.monthly]
+  )
+  const projection = useMemo(
+    () => (totalBudget ? projectWithSpending(totalBudget, spending) : null),
+    [totalBudget, spending]
+  )
+  const expenseCents = useMemo(
+    () => netExpenseCents(monthData.transactions),
+    [monthData.transactions]
+  )
+  const incomeCents = useMemo(
+    () => sumByType(monthData.transactions, 'income'),
+    [monthData.transactions]
+  )
+  const categories = useMemo(
+    () =>
+      categoryBudgetList(monthData.monthly)
+        .filter((budget) => Boolean(budget.category) && budget.amountCents > 0)
+        .sort((left, right) => {
+          // Largest category budgets first; the fixed-height scroll box shows
+          // the top rows without pushing the transaction list far down.
+          if (left.amountCents !== right.amountCents) {
+            return right.amountCents - left.amountCents
+          }
+          const leftOrder = definitionFor(left.category ?? '')?.sortOrder ?? 999
+          const rightOrder = definitionFor(right.category ?? '')?.sortOrder ?? 999
+          return leftOrder - rightOrder
+        }),
+    [monthData.monthly]
+  )
+  const categoryRows = useMemo(
+    () =>
+      categories.map((budget) => {
+        const rollover =
+          monthData.rollovers?.[canonicalId(budget.category ?? '')]
+        const availableCents = Math.max(
+          0,
+          rollover?.monthlyAvailableCents ?? budget.amountCents
+        )
+        const projectionValue = projectWithSpending(
+          { ...budget, amountCents: availableCents },
+          spending
+        )
+        const ratio =
+          availableCents > 0
+            ? Math.min(1, projectionValue.spentCents / availableCents)
+            : 0
+        return {
+          budget,
+          rollover,
+          availableCents,
+          projectionValue,
+          ratio,
+          carryover: rollover?.carryoverCents ?? 0,
+          annualRemaining: rollover?.annualRemainingCents ?? 0
+        }
+      }),
+    [categories, monthData.rollovers, spending]
+  )
+  const daysLeft = useMemo(
+    () =>
+      period && isCurrent
+        ? Math.max(0, daysBetween(todayLocal(), period.end))
+        : 0,
+    [period, isCurrent]
+  )
+  const dailyAvailable = useMemo(
+    () =>
+      projection && daysLeft > 0
+        ? Math.max(0, Math.floor(projection.remainingCents / daysLeft))
+        : 0,
+    [projection, daysLeft]
+  )
+  const groups = useMemo(
+    () => groupTransactionsByDay(monthData.transactions),
+    [monthData.transactions]
+  )
+  const dayGroups = useMemo(
+    () =>
+      groups.map((group) => ({
+        ...group,
+        expenseCents: netExpenseCents(group.items),
+        incomeCents: sumByType(group.items, 'income')
+      })),
+    [groups]
+  )
   const title = isCurrent ? '本月' : `${selected.month}月`
 
   return (
@@ -167,7 +234,7 @@ export default function Home({
               </div>
               <div className="budget-meta">
                 <span>预算 ¥{money(projection.budget.amountCents)}</span>
-                <span>已花 ¥{money(projection.spentCents)}</span>
+                <span>已花 {moneyWithSign(projection.spentCents)}</span>
               </div>
               {isCurrent && (
                 <div className="budget-meta">
@@ -210,7 +277,7 @@ export default function Home({
           onClick={() => onOpenDetail('expense')}
         >
           <span className="summary-amount expense">
-            ¥{money(expenseCents)}
+            {moneyWithSign(expenseCents)}
           </span>
           <span className="summary-label">支出</span>
         </button>
@@ -225,13 +292,13 @@ export default function Home({
         </button>
       </div>
 
-      {categories.length > 0 && (
+      {categoryRows.length > 0 && (
         <section className="panel">
           <div className="section-heading">
             <h2 className="section-title">分类预算</h2>
             <span className="section-hint">
-              {categories.length} 项
-              {categories.length > 5 ? ' · 上下滑动' : ' · 按金额排序'}
+              {categoryRows.length} 项
+              {categoryRows.length > 5 ? ' · 上下滑动' : ' · 按金额排序'}
             </span>
           </div>
           <div
@@ -239,24 +306,16 @@ export default function Home({
             tabIndex={0}
             aria-label="分类预算列表，可上下滑动查看"
           >
-            {categories.map((budget) => {
-              const rollover =
-                monthData.rollovers?.[canonicalId(budget.category ?? '')]
-              const availableCents = Math.max(
-                0,
-                rollover?.monthlyAvailableCents ?? budget.amountCents
-              )
-              const projectionValue = project(
-                { ...budget, amountCents: availableCents },
-                monthData.transactions
-              )
-              const ratio =
-                availableCents > 0
-                  ? Math.min(1, projectionValue.spentCents / availableCents)
-                  : 0
-              const carryover = rollover?.carryoverCents ?? 0
-              const annualRemaining = rollover?.annualRemainingCents ?? 0
-              return (
+            {categoryRows.map(
+              ({
+                budget,
+                rollover,
+                availableCents,
+                projectionValue,
+                ratio,
+                carryover,
+                annualRemaining
+              }) => (
                 <button
                   type="button"
                   className="category-budget-row"
@@ -273,7 +332,7 @@ export default function Home({
                     <div className="category-budget-line">
                       <span>{displayName(budget.category ?? '')}</span>
                       <span className="muted">
-                        ¥{money(projectionValue.spentCents)} / ¥
+                        {moneyWithSign(projectionValue.spentCents)} / ¥
                         {money(availableCents)}
                       </span>
                     </div>
@@ -302,19 +361,17 @@ export default function Home({
                   <span className="row-chevron">›</span>
                 </button>
               )
-            })}
+            )}
           </div>
         </section>
       )}
 
       <section className="records">
         <h2 className="section-title">本月记录</h2>
-        {groups.length === 0 ? (
-          <p className="muted">还没有支出记录</p>
+        {dayGroups.length === 0 ? (
+          <p className="muted">还没有记账记录</p>
         ) : (
-          groups.map((group) => {
-            const dayExpense = sumByType(group.items, 'expense')
-            const dayIncome = sumByType(group.items, 'income')
+          dayGroups.map((group) => {
             return (
               <div className="day-group" key={group.key}>
                 <div className="day-header">
@@ -322,13 +379,21 @@ export default function Home({
                     {shortDateLabel(group.date)} {weekdayLabel(group.date)}
                   </span>
                   <span className="day-totals">
-                    <span className="expense">↑ {money(dayExpense)}</span>
-                    <span className="income">↓ {money(dayIncome)}</span>
+                    <span className="expense">
+                      ↑ {moneyWithSign(group.expenseCents)}
+                    </span>
+                    <span className="income">
+                      ↓ {money(group.incomeCents)}
+                    </span>
                   </span>
                 </div>
                 <div className="day-card">
                   {group.items.map((transaction) => {
                     const editable = canEditTransaction(transaction)
+                    const refund = transaction.type === 'refund'
+                    const transfer = transaction.type === 'transfer'
+                    const positive =
+                      transaction.type === 'income' || refund
                     const content = (
                       <>
                         <span className="emoji-bubble">
@@ -346,10 +411,10 @@ export default function Home({
                         </div>
                         <span
                           className={`transaction-amount ${
-                            transaction.type === 'income' ? 'income' : ''
+                            positive ? 'income' : transfer ? 'transfer' : ''
                           }`}
                         >
-                          {transaction.type === 'income' ? '+' : '-'}¥
+                          {positive ? '+' : transfer ? '' : '-'}¥
                           {money(transaction.amountCents)}
                         </span>
                         {editable && <span className="row-chevron">›</span>}

@@ -5,13 +5,16 @@ import {
   emojiFor
 } from '../lib/categories'
 import {
-  project,
+  projectWithSpending,
+  spendingIndex,
   type Budget,
   type TransactionRecord
 } from '../lib/budget'
 import type { CategoryRollover } from '../lib/data'
+import { netExpenseCents } from '../lib/aggregate'
 import {
   money,
+  moneyWithSign,
   monthTitle,
   shortDateLabel,
   weekdayLabel
@@ -57,9 +60,17 @@ export default function CategoryDetail({
     0,
     rollover?.monthlyAvailableCents ?? budget.amountCents
   )
-  const projection = project(
-    { ...budget, amountCents: monthlyAvailable },
-    transactions
+  const spending = useMemo(
+    () => spendingIndex(transactions, budget.period),
+    [transactions, budget.period]
+  )
+  const projection = useMemo(
+    () =>
+      projectWithSpending(
+        { ...budget, amountCents: monthlyAvailable },
+        spending
+      ),
+    [budget, monthlyAvailable, spending]
   )
   const ratio =
     monthlyAvailable > 0
@@ -94,7 +105,7 @@ export default function CategoryDetail({
             <strong
               className={`detail-spent ${over ? 'negative' : ''}`}
             >
-              ¥{money(projection.spentCents)}
+              {moneyWithSign(projection.spentCents)}
             </strong>
           </div>
           <div className="progress-track">
@@ -129,14 +140,7 @@ export default function CategoryDetail({
           <section className="records detail-records">
             <h2 className="section-title">消费明细</h2>
             {groups.map((group) => {
-              const dayNet = group.items.reduce(
-                (sum, transaction) =>
-                  sum +
-                  (transaction.type === 'refund'
-                    ? -transaction.amountCents
-                    : transaction.amountCents),
-                0
-              )
+              const dayNet = netExpenseCents(group.items)
               return (
                 <div className="day-group" key={group.key}>
                   <div className="day-header">
@@ -144,7 +148,9 @@ export default function CategoryDetail({
                       {shortDateLabel(group.date)} {weekdayLabel(group.date)}
                     </span>
                     <span className="day-totals">
-                      <span className="expense">合计 ¥{money(dayNet)}</span>
+                      <span className="expense">
+                        合计 {moneyWithSign(dayNet)}
+                      </span>
                     </span>
                   </div>
                   <div className="day-card">

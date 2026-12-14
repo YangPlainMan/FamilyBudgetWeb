@@ -855,6 +855,10 @@ button.transaction-row.editable:active {
   color: var(--green);
 }
 
+.transaction-amount.transfer {
+  color: var(--muted);
+}
+
 .fab {
   position: fixed;
   left: 50%;

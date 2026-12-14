@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { supabase } from './lib/supabase'
@@ -6,11 +14,7 @@ import { canonicalId } from './lib/categories'
 import Login from './components/Login'
 import Home from './components/Home'
 import AddTransaction from './components/AddTransaction'
-import BudgetSettings from './components/BudgetSettings'
-import Stats from './components/Stats'
-import DataPage from './components/DataPage'
 import AccountMenu from './components/AccountMenu'
-import FamilyPage from './components/FamilyPage'
 import EditTransaction from './components/EditTransaction'
 import CategoryDetail from './components/CategoryDetail'
 import MonthTransactions from './components/MonthTransactions'
@@ -51,8 +55,8 @@ import {
   previousMonthlyPeriod,
   type Budget,
   type BudgetCycleSettings,
-  type TransactionRecord,
-  type TransactionType
+  type TransactionInput,
+  type TransactionRecord
 } from './lib/budget'
 import {
   clearUserCache,
@@ -60,6 +64,13 @@ import {
   writeBootstrapCache,
   writeMonthCache
 } from './lib/cache'
+
+// Secondary pages are loaded on demand so they stay out of the first-screen
+// chunk. They still render as the same modal pages and keep App state.
+const Stats = lazy(() => import('./components/Stats'))
+const BudgetSettings = lazy(() => import('./components/BudgetSettings'))
+const DataPage = lazy(() => import('./components/DataPage'))
+const FamilyPage = lazy(() => import('./components/FamilyPage'))
 
 type Screen = 'home' | 'stats' | 'budget' | 'data'
 type DetailType = 'expense' | 'income'
@@ -72,6 +83,14 @@ interface DetailState {
   loading: boolean
   error: string | null
 }
+
+const pageFallback = (
+  <div className="modal-page">
+    <div className="modal-body">
+      <p className="muted">加载中…</p>
+    </div>
+  </div>
+)
 
 const roleText = (role: HouseholdRole) => {
   switch (role) {
@@ -119,12 +138,18 @@ export default function App() {
   )
   const processedInvite = useRef<string | null>(null)
   const selectedRef = useRef(selected)
+  // The month the user intended to reach, even before its data lands. Rapid
+  // previous/next taps advance from this ref instead of the stale loaded month.
+  const intendedPeriod = useRef<LocalDate | null>(null)
   const householdRef = useRef<Household | null>(null)
   const detailAnchorRef = useRef<LocalDate | null>(null)
   const detailSeq = useRef(0)
   const homeSeq = useRef(0)
   const dataHouseholdRef = useRef<string | null>(null)
   const swRegistration = useRef<ServiceWorkerRegistration | null>(null)
+  // Prevents the signed-out effect from repeatedly clearing keys and, after an
+  // explicit sign-out, from restoring an invite from the current URL.
+  const signedOutCleanup = useRef(false)
 
   const {
     needRefresh: [needRefresh, setNeedRefresh],
@@ -137,6 +162,28 @@ export default function App() {
   })
 
   const buildId = import.meta.env.VITE_BUILD_ID || 'dev'
+
+  /**
+   * Clears account-scoped local keys on explicit logout and on automatic
+   * session loss. Cloud data is never touched. On automatic loss we keep a
+   * fresh invite from the current URL so opening an invite link still works;
+   * stale persisted invites are removed.
+   */
+  const clearSessionLocalState = (keepUrlInvite: boolean) => {
+    localStorage.removeItem('familybudget.pendingInvite')
+    localStorage.removeItem(activeHouseholdKey)
+    processedInvite.current = null
+    const urlInvite =
+      keepUrlInvite && typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('invite')
+        : null
+    if (urlInvite) {
+      localStorage.setItem('familybudget.pendingInvite', urlInvite)
+      setPendingInvite(urlInvite)
+    } else {
+      setPendingInvite(null)
+    }
+  }
 
   useEffect(() => {
     selectedRef.current = selected
@@ -244,7 +291,12 @@ export default function App() {
     setHousehold(result.household)
     setRole(result.role)
     setCategories(result.categories)
-    setSelected(todayLocal())
+    const today = todayLocal()
+    intendedPeriod.current = monthlyPeriod(
+      today,
+      settingsFromHousehold(result.household)
+    ).start
+    setSelected(today)
     if (session?.user) {
       writeBootstrapCache(session.user.id, result)
     }
@@ -259,6 +311,7 @@ export default function App() {
       setProfileName('')
       setCategories([])
       homeSeq.current += 1
+      intendedPeriod.current = null
       setData(null)
       dataHouseholdRef.current = null
       setShowFamily(false)
@@ -322,6 +375,19 @@ export default function App() {
     }
   }, [session?.user.id])
 
+  // Automatic session loss (token expiry, sign-out from another tab) must also
+  // drop account-scoped keys. Wait for auth to settle so the initial anonymous
+  // render does not erase a fresh invite from the URL.
+  useEffect(() => {
+    if (session?.user) {
+      signedOutCleanup.current = false
+      return
+    }
+    if (!ready || signedOutCleanup.current) return
+    signedOutCleanup.current = true
+    clearSessionLocalState(true)
+  }, [ready, session?.user.id])
+
   const refreshMembers = useCallback(async () => {
     if (!household || !session?.user) return
     try {
@@ -373,6 +439,9 @@ export default function App() {
         const next = await loadMonth(active, anchor, { includeAnnual: false })
         if (seq !== homeSeq.current) return
         if (householdRef.current?.id !== active.id) return
+        intendedPeriod.current =
+          next.monthly?.period.start ??
+          monthlyPeriod(anchor, settingsFromHousehold(active)).start
         setData(next)
         dataHouseholdRef.current = active.id
         setCategories(next.categories)
@@ -558,12 +627,24 @@ export default function App() {
   const canGoNext = compareDates(viewPeriod.start, currentPeriod.start) < 0
 
   const goPrev = () => {
-    setSelected(previousMonthlyPeriod(viewPeriod, settings).start)
+    // Advance from the pending target, not from the month still on screen.
+    const base = monthlyPeriod(
+      intendedPeriod.current ?? viewPeriod.start,
+      settings
+    )
+    const previous = previousMonthlyPeriod(base, settings)
+    intendedPeriod.current = previous.start
+    setSelected(previous.start)
   }
 
   const goNext = () => {
-    const next = nextMonthlyPeriod(viewPeriod, settings)
+    const base = monthlyPeriod(
+      intendedPeriod.current ?? viewPeriod.start,
+      settings
+    )
+    const next = nextMonthlyPeriod(base, settings)
     if (compareDates(next.start, currentPeriod.start) <= 0) {
+      intendedPeriod.current = next.start
       setSelected(next.start)
     }
   }
@@ -639,18 +720,14 @@ export default function App() {
     [members]
   )
 
-  const handleAdd = async (input: {
-    type: TransactionType
-    amountCents: number
-    category: string
-    note: string
-    occurredOn: LocalDate
-  }) => {
+  const handleAdd = async (input: TransactionInput) => {
     if (!household || !session?.user) throw new Error('请先登录')
     await addTransaction(household, session.user.id, input)
     setShowAdd(false)
     if (!isCurrent) {
-      setSelected(todayLocal())
+      const today = todayLocal()
+      intendedPeriod.current = monthlyPeriod(today, settings).start
+      setSelected(today)
     } else {
       await refresh(selected)
     }
@@ -659,13 +736,7 @@ export default function App() {
   const canEditTransaction = (transaction: TransactionRecord) =>
     isAdmin || transaction.createdBy === session?.user.id
 
-  const saveEditing = async (input: {
-    type: TransactionType
-    amountCents: number
-    category: string
-    note: string
-    occurredOn: LocalDate
-  }) => {
+  const saveEditing = async (input: TransactionInput) => {
     const current = editing
     if (!current || !household) throw new Error('流水不存在')
 
@@ -730,8 +801,10 @@ export default function App() {
   }
 
   const handleImported = async () => {
-    setSelected(todayLocal())
-    await refresh(todayLocal())
+    const today = todayLocal()
+    intendedPeriod.current = monthlyPeriod(today, settings).start
+    setSelected(today)
+    await refresh(today)
   }
 
   const switchHousehold = async (householdId: string) => {
@@ -769,6 +842,10 @@ export default function App() {
 
   const signOut = async () => {
     if (session?.user) clearUserCache(session.user.id)
+    // Do not let the next account inherit this session's invite or household
+    // selection. This only removes local keys; cloud data is untouched.
+    clearSessionLocalState(false)
+    signedOutCleanup.current = true
     await supabase.auth.signOut()
     setScreen('home')
     setShowAccount(false)
@@ -780,6 +857,7 @@ export default function App() {
     setDetail(null)
     setEditing(null)
     homeSeq.current += 1
+    intendedPeriod.current = null
     setData(null)
     dataHouseholdRef.current = null
   }
@@ -862,34 +940,40 @@ export default function App() {
       />
 
       {screen === 'stats' && (
-        <Stats
-          transactions={data.transactions}
-          title={
-            isCurrent
-              ? '本月分类统计'
-              : `${monthTitle(viewPeriod.start)}分类统计`
-          }
-          onClose={() => setScreen('home')}
-        />
+        <Suspense fallback={pageFallback}>
+          <Stats
+            transactions={data.transactions}
+            title={
+              isCurrent
+                ? '本月分类统计'
+                : `${monthTitle(viewPeriod.start)}分类统计`
+            }
+            onClose={() => setScreen('home')}
+          />
+        </Suspense>
       )}
 
       {screen === 'budget' && (
-        <BudgetSettings
-          household={household}
-          userId={session.user.id}
-          categories={categories}
-          onClose={() => setScreen('home')}
-          onSaved={handleBudgetSaved}
-        />
+        <Suspense fallback={pageFallback}>
+          <BudgetSettings
+            household={household}
+            userId={session.user.id}
+            categories={categories}
+            onClose={() => setScreen('home')}
+            onSaved={handleBudgetSaved}
+          />
+        </Suspense>
       )}
 
       {screen === 'data' && (
-        <DataPage
-          household={household}
-          userId={session.user.id}
-          onClose={() => setScreen('home')}
-          onImported={handleImported}
-        />
+        <Suspense fallback={pageFallback}>
+          <DataPage
+            household={household}
+            userId={session.user.id}
+            onClose={() => setScreen('home')}
+            onImported={handleImported}
+          />
+        </Suspense>
       )}
 
       {showAdd && (
@@ -974,20 +1058,22 @@ export default function App() {
       )}
 
       {showFamily && (
-        <FamilyPage
-          household={household}
-          role={role}
-          memberships={memberships}
-          members={members}
-          currentUserId={session.user.id}
-          displayName={accountName}
-          onClose={() => setShowFamily(false)}
-          onSwitchHousehold={switchHousehold}
-          onJoined={handleJoined}
-          onRefreshMembers={refreshMembers}
-          onNameSaved={setProfileName}
-          onHouseholdRenamed={handleHouseholdRenamed}
-        />
+        <Suspense fallback={pageFallback}>
+          <FamilyPage
+            household={household}
+            role={role}
+            memberships={memberships}
+            members={members}
+            currentUserId={session.user.id}
+            displayName={accountName}
+            onClose={() => setShowFamily(false)}
+            onSwitchHousehold={switchHousehold}
+            onJoined={handleJoined}
+            onRefreshMembers={refreshMembers}
+            onNameSaved={setProfileName}
+            onHouseholdRenamed={handleHouseholdRenamed}
+          />
+        </Suspense>
       )}
 
       {loading && <div className="busy-dot" />}

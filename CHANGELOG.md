@@ -2,6 +2,121 @@
 
 > 每次更新都记录：**问题 / 原因 / 处理 / 验证 / 提交**，方便在 GitHub 上直接看懂改动逻辑。
 
+## 2026-12-14 · 性能加固、数据一致性与退款/转账
+
+### 问题
+
+- 首页每次重渲染都重新计算预算投影、收支合计、分类排序和按天分组；
+- 分类年度结转对每个分类都扫描全部年度流水，分类和年度数据一多就重复计算；
+- 分类预算行和分类明细每个分类各扫描一次整月流水；
+- 分类查找在热路径上线性遍历内置分类；
+- 统计、预算设置、数据、家庭四个二级页面全部打进首屏包；
+- 预算设置调用 `loadMonth` 时没有 `includeAnnual: true`，年度总预算总是显示 0；
+- 清空日期后保存会写入 `NaN-NaN-NaN`；
+- 编辑退款/转账时只有支出/收入两个选项，打开后被重置成支出并改写分类；
+- 连续快速点“上个月”时，第二次仍按屏幕上旧月份计算，反复请求同一个月；
+- 账单周期允许 0 / 13 / 32 等非法值直接保存；
+- 首页支出不含退款，统计页按净额计算，同一月份数字不一致；
+- CSV 导出把退款当普通支出、把转账当支出，导入无法还原类型；
+- 退出登录只清用户缓存，未清待处理邀请和活动家庭，切换账号可能继承上一账号的本地状态。
+
+### 原因
+
+- 派生值写在组件函数体里，任何父级重渲染都会重算；
+- 结转和投影都是“每个分类 × 全部流水”的双层扫描；
+- 分类元数据每次通过 `Array.find` 线性查找；
+- 页面使用静态 import，Vite 无法拆分首屏包；
+- 年度快照默认不加载，`annualTotal` 因此永远为空；
+- `parseLocalDate('')` 返回 `{ NaN, NaN, NaN }`，表单没有二次校验；
+- 编辑表单的 `type` 只允许 expense/income，且有一个 effect 在选项不匹配时重置分类；
+- 月份导航基于已加载的 `data.monthly.period`，请求在途时该值不会前进；
+- 周期输入只靠 `<input type=number>` 的 min/max，JavaScript 保存前没有校验；
+- 首页和统计页各自实现“支出”汇总，退款处理不同；
+- CSV 导出只按 income / 其他两分支输出，丢掉了 refund/transfer 语义；
+- 退出流程没有覆盖所有账户级 localStorage key。
+
+### 处理
+
+- `Home`：预算投影、收支合计、排序后的分类列表、按天分组、每天收支合计
+  全部改为 `useMemo`，依赖各自的真实输入；
+- `lib/data.ts`：抽出 `computeRollovers`，先把年度流水按 canonical 分类索引，
+  再按分类单次遍历；`loadMonth` 调用该函数，算法结果与旧版逐项一致；
+- `lib/budget.ts`：新增 `spendingIndex` / `projectWithSpending`，`project` 复用；
+  `Home` 和 `CategoryDetail` 每次渲染只建一次索引；
+- `lib/categories.ts`：模块加载时建立 id / 名称 / 别名 Map，
+  `canonicalId`、`definitionFor`、`displayName`、`emojiFor`、`colorFor`
+  改为 O(1) 查表，别名行为保持不变；
+- `App`：`Stats`、`BudgetSettings`、`DataPage`、`FamilyPage` 改为
+  `React.lazy` + `Suspense`；页面状态仍由 `App` 持有；
+- B1：`BudgetSettings` 用 `{ includeAnnual: true }` 加载；
+  “跟随分类合计”只在用户修改分类或切换开关后才重算总预算，
+  直接打开并保存不会把已保存的年度预算改成 0；
+- B2：`lib/date.ts` 新增 `isValidLocalDate` / `parseDateInput`；
+  共享表单在请求前校验日期，空值或非法日期显示错误且不写入；
+- B3：新增 `TransactionForm`，`AddTransaction` / `EditTransaction` 复用；
+  退款使用支出分类，转账保留当前分类（含内置列表以外的分类）；
+  类型控件显示已有类型（支出/收入 + 退款/转账），移除打开时自动重置分类的 effect；
+- B4：`App` 新增 `intendedPeriod` ref，上/下月从“意图中的周期”推进；
+  请求序列号仍会丢弃过期响应；两次快速点击可跨两个预算周期；
+- B5：`validateCycleSettings` 校验每月起始日 1–31、年度起始月 1–12、
+  年度起始日 1–31 且在该月存在（2/29 按闰年接受）；保存前报错不写库；
+- B6：新增 `lib/aggregate.ts`，统一
+  `支出 = sum(expense) − sum(refund)`、`收入 = sum(income)`、转账两边都不计；
+  首页汇总、收入明细、支出明细（含退款 `+` 行）、分类明细每日合计、
+  统计页“支出合计”共用该口径；
+- B7：CSV 导出退款为 `Expenditure` + 负数、转账为 `Transfer`；
+  导入负数 `Expenditure` 为退款、`Transfer` 为转账；
+  导入兼容旧版 `YYYY-M-D` 变宽日期并校验真实日历日期，
+  表单/API 日期仍使用严格解析；
+  导入时间接受 `H:MM` / `HH:MM` / `HH:MM:SS`，异常时间回退 00:00:00，
+  单行坏时间不会中断整份文件；
+  导入日期要求年份 ≥ 1000，前导零年份行会跳过而不是抛 RangeError；
+  稳定 ID 逻辑不变，重复导入仍去重；
+- B8：退出登录额外清除 `familybudget.pendingInvite` 和
+  `familybudget.activeHousehold`；自动会话失效（token 过期）复用同一清理，
+  但初始匿名渲染不会清掉当前 URL 中的新邀请；
+  只清本地，不删除云端数据；
+- 删除零引用导出：`snapshotTotals`、`periodKey`、`addYears`、`addDays`；
+  `annualTotal` 仍被预算设置引用，保留；
+- 新增 Vitest、`npm test` 与 7 个纯单元测试文件，不访问网络或真实 Supabase 数据。
+
+### 验证
+
+```text
+npm run build -> 成功
+  tsc --noEmit 通过
+  vite build 通过
+  首屏 JS 506.90 kB（gzip 144.48 kB）
+  Stats / BudgetSettings / DataPage / FamilyPage 各自输出独立 chunk
+  PWA service worker 正常生成
+  postbuild 生成 dist/404.html
+
+npm test -> 成功
+  7 个测试文件、35 个用例全部通过
+  8 分类 × 500 条年度流水的结转结果与旧全量扫描逐项相等
+  CSV expense/income/refund/transfer 往返通过
+  旧版 2026-1-1 日期导入为 2026-01-01，非法 2026-2-30 被跳过
+  异常时间 8:00 规范为 08:00:00，坏时区文本回退午夜，其余行继续导入
+  0202-01-01 / 0001-01-01 行被跳过，同文件的有效行继续导入
+
+git diff --check -> 通过（无空白错误）
+git status --short -> 仅显示本轮修改文件
+```
+
+本轮未运行浏览器端回归（当前环境无浏览器），未对真实 Supabase 账号做写入测试。
+
+### 说明
+
+- 无数据库 schema / migration / RLS / Auth 流程改动；
+- 无新增运行时依赖；仅新增测试 devDependency `vitest`；
+- 未新增路由或状态库，未修改 `vite.config.ts` 语义；
+- 由 lead 统一提交并部署到 GitHub Pages。
+
+### 提交
+
+- 本 milestone 单次提交：`feature/performance-hardening` → `main`；
+  线上版本号由 GitHub Actions 注入的提交 SHA 生成，账户页底部可见。
+
 ## 2026-12-14 · 首页预算卡与收支明细
 
 ### 问题

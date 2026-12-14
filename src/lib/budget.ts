@@ -64,6 +64,15 @@ export interface TransactionRecord {
   createdAt: string
 }
 
+/** Shared shape written by the add/edit transaction form. */
+export interface TransactionInput {
+  type: TransactionType
+  amountCents: number
+  category: string
+  note: string
+  occurredOn: LocalDate
+}
+
 export interface BudgetProjection {
   budget: Budget
   spentCents: number
@@ -153,9 +162,6 @@ export const annualPeriod = (
   return { kind: 'annual', start, end }
 }
 
-export const periodKey = (period: BudgetPeriod) =>
-  `${period.kind}:${isoDate(period.start)}`
-
 export const containsDate = (period: BudgetPeriod, date: LocalDate) =>
   compareDates(date, period.start) >= 0 && compareDates(date, period.end) < 0
 
@@ -180,6 +186,43 @@ export const validateBudget = (budget: Budget) => {
   if (budget.scope !== 'monthlyCategory' && budget.category) {
     throw new Error('总预算不能填写分类')
   }
+}
+
+/**
+ * Validates the billing-cycle inputs before a save request. Returns a visible
+ * error message, or null when the settings are safe to persist.
+ */
+export const validateCycleSettings = (
+  settings: BudgetCycleSettings
+): string | null => {
+  const { monthlyStartDay, annualStartMonth, annualStartDay } = settings
+
+  if (
+    !Number.isInteger(monthlyStartDay) ||
+    monthlyStartDay < 1 ||
+    monthlyStartDay > 31
+  ) {
+    return '每月起始日需为 1–31 的整数'
+  }
+  if (
+    !Number.isInteger(annualStartMonth) ||
+    annualStartMonth < 1 ||
+    annualStartMonth > 12
+  ) {
+    return '年度起始月需为 1–12 的整数'
+  }
+  if (
+    !Number.isInteger(annualStartDay) ||
+    annualStartDay < 1 ||
+    annualStartDay > 31
+  ) {
+    return '年度起始日需为 1–31 的整数'
+  }
+  // Use a leap year so 2/29 is accepted; annualPeriod clamps it per year.
+  if (annualStartDay > daysInMonth(2024, annualStartMonth)) {
+    return `年度起始日 ${annualStartDay} 在 ${annualStartMonth} 月不存在`
+  }
+  return null
 }
 
 export const validateCategoryBudgets = (
@@ -301,26 +344,37 @@ export const materializeAnnual = (
   }
 }
 
-const sameCategory = (left: string | null | undefined, right: string | null | undefined) => {
-  if (!left || !right) return !left && !right
-  return canonicalId(left) === canonicalId(right)
+/**
+ * Net expense-side spending (expense positive, refund negative) indexed by
+ * canonical category. Build once per period, then project every category
+ * budget without rescanning the transaction list.
+ */
+export interface SpendingIndex {
+  totalCents: number
+  byCategory: Map<string, number>
 }
 
-export const project = (
-  budget: Budget,
-  transactions: TransactionRecord[]
-): BudgetProjection => {
-  let spent = 0
+export const spendingIndex = (
+  transactions: TransactionRecord[],
+  period?: BudgetPeriod
+): SpendingIndex => {
+  let totalCents = 0
+  const byCategory = new Map<string, number>()
 
   for (const transaction of transactions) {
-    if (!containsDate(budget.period, transaction.occurredOn)) continue
+    if (period && !containsDate(period, transaction.occurredOn)) continue
     if (transaction.type !== 'expense' && transaction.type !== 'refund') continue
-    if (budget.scope === 'monthlyCategory' && !sameCategory(budget.category, transaction.category)) {
-      continue
-    }
-    spent += transaction.type === 'refund' ? -transaction.amountCents : transaction.amountCents
+    const signed =
+      transaction.type === 'refund' ? -transaction.amountCents : transaction.amountCents
+    totalCents += signed
+    const key = canonicalId(transaction.category)
+    byCategory.set(key, (byCategory.get(key) ?? 0) + signed)
   }
 
+  return { totalCents, byCategory }
+}
+
+const projectionForSpent = (budget: Budget, spent: number): BudgetProjection => {
   const remaining = budget.amountCents - spent
   const over = Math.max(0, spent - budget.amountCents)
   let status: BudgetStatus
@@ -347,6 +401,27 @@ export const project = (
     status
   }
 }
+
+/**
+ * Projects a budget from an index already scoped to that budget's period.
+ * Total budgets use all expense-side rows; category budgets use their net.
+ */
+export const projectWithSpending = (
+  budget: Budget,
+  index: SpendingIndex
+): BudgetProjection => {
+  const spent =
+    budget.scope === 'monthlyCategory'
+      ? index.byCategory.get(canonicalId(budget.category ?? '')) ?? 0
+      : index.totalCents
+  return projectionForSpent(budget, spent)
+}
+
+export const project = (
+  budget: Budget,
+  transactions: TransactionRecord[]
+): BudgetProjection =>
+  projectWithSpending(budget, spendingIndex(transactions, budget.period))
 
 export const monthlyTotal = (snapshot: BudgetPeriodSnapshot | null) =>
   snapshot?.budgets.find((budget) => budget.scope === 'monthlyTotal') ?? null

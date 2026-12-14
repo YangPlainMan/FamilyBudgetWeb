@@ -1,16 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import {
-  canonicalId,
-  categoriesForKind as builtInForKind,
-  colorFor,
-  displayName,
-  emojiFor,
-  type CategoryDefinition
-} from '../lib/categories'
+import { canonicalId, categoryOptions } from '../lib/categories'
 import {
   categoryBudgets,
   monthlyTotal as snapshotTotal,
   annualTotal as snapshotAnnual,
+  validateCycleSettings,
   type BudgetCycleSettings
 } from '../lib/budget'
 import {
@@ -36,24 +30,6 @@ interface BudgetSettingsProps {
 
 const followKey = 'budget.followsCategorySum'
 
-const categoryOptions = (categories: CategoryRow[]): CategoryDefinition[] => {
-  const base = builtInForKind('expense')
-  const known = new Set(base.map((category) => category.id))
-  const extras = categories
-    .filter(
-      (row) => row.kind === 'expense' && !known.has(canonicalId(row.name))
-    )
-    .map((row) => ({
-      id: canonicalId(row.name),
-      displayName: displayName(row.name),
-      kind: 'expense' as const,
-      emoji: row.icon || emojiFor(row.name),
-      colorHex: colorFor(row.name),
-      sortOrder: 1000
-    }))
-  return [...base, ...extras]
-}
-
 export default function BudgetSettings({
   household,
   userId,
@@ -74,14 +50,22 @@ export default function BudgetSettings({
     const stored = localStorage.getItem(followKey)
     return stored === null ? true : stored === '1'
   })
+  // Follow mode only rewrites the totals after the user edits a category or
+  // toggles the switch. Opening and saving without edits must keep the saved
+  // annual budget intact.
+  const [totalsDirty, setTotalsDirty] = useState(false)
 
-  const options = useMemo(() => categoryOptions(categories), [categories])
+  const options = useMemo(() => categoryOptions(categories, 'expense'), [categories])
 
   useEffect(() => {
     let canceled = false
     ;(async () => {
       try {
-        const data = await loadMonth(household, todayLocal())
+        // includeAnnual is required here: without it the annual snapshot is
+        // never loaded and the field always shows 0.00.
+        const data = await loadMonth(household, todayLocal(), {
+          includeAnnual: true
+        })
         if (canceled) return
         const total = snapshotTotal(data.monthly)
         const annual = snapshotAnnual(data.annual)
@@ -89,6 +73,7 @@ export default function BudgetSettings({
         setSettings(loadedSettings)
         setMonthlyTotal(total ? money(total.amountCents) : '0.00')
         setAnnualTotal(annual ? money(annual.amountCents) : '0.00')
+        setTotalsDirty(false)
 
         const nextAmounts: Record<string, string> = {}
         for (const budget of categoryBudgets(data.monthly)) {
@@ -96,18 +81,6 @@ export default function BudgetSettings({
           nextAmounts[canonicalId(budget.category)] = money(budget.amountCents)
         }
         setAmounts(nextAmounts)
-
-        const followed = localStorage.getItem(followKey) !== '0'
-        if (followed) {
-          const sum = Object.values(nextAmounts)
-            .map(centsFromInput)
-            .filter((value): value is number => value !== null)
-            .reduce((total, value) => total + value, 0)
-          if (sum > 0) {
-            setMonthlyTotal(money(sum))
-            setAnnualTotal(money(sum * 12))
-          }
-        }
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err))
       } finally {
@@ -129,6 +102,7 @@ export default function BudgetSettings({
     const next = { ...amounts, [id]: value }
     setAmounts(next)
     if (!follow) return
+    setTotalsDirty(true)
     const sum = Object.values(next)
       .map(centsFromInput)
       .filter((item): item is number => item !== null)
@@ -141,6 +115,7 @@ export default function BudgetSettings({
 
   const toggleFollow = (enabled: boolean) => {
     setFollow(enabled)
+    setTotalsDirty(true)
     localStorage.setItem(followKey, enabled ? '1' : '0')
     if (enabled) {
       const sum = sumCents()
@@ -152,6 +127,12 @@ export default function BudgetSettings({
   }
 
   const save = async () => {
+    const cycleError = validateCycleSettings(settings)
+    if (cycleError) {
+      setError(cycleError)
+      return
+    }
+
     const parsedMonthly = centsFromInput(monthlyTotal)
     const parsedAnnual = centsFromInput(annualTotal)
     if (parsedMonthly === null || parsedAnnual === null) {
@@ -174,9 +155,10 @@ export default function BudgetSettings({
     }
 
     const sum = categoryList.reduce((total, item) => total + item.cents, 0)
-    const monthly = follow && sum > 0 ? sum : parsedMonthly
-    const annual = follow && sum > 0 ? sum * 12 : parsedAnnual
-    if (!follow && sum > monthly) {
+    const deriveFromCategories = follow && totalsDirty && sum > 0
+    const monthly = deriveFromCategories ? sum : parsedMonthly
+    const annual = deriveFromCategories ? sum * 12 : parsedAnnual
+    if (sum > monthly) {
       setError('分类预算总和不能超过月度总预算')
       return
     }

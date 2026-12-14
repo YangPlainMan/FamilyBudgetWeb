@@ -48,26 +48,6 @@ export interface CategorySourceRow {
   icon: string | null
 }
 
-/// Built-in categories plus user/imported categories of the same kind.
-export const categoryOptions = (
-  custom: CategorySourceRow[],
-  kind: CategoryKind
-): CategoryDefinition[] => {
-  const base = categoriesForKind(kind)
-  const known = new Set(base.map((category) => category.id))
-  const extras = custom
-    .filter((row) => row.kind === kind && !known.has(canonicalId(row.name)))
-    .map((row) => ({
-      id: canonicalId(row.name),
-      displayName: displayName(row.name),
-      kind,
-      emoji: row.icon || emojiFor(row.name),
-      colorHex: colorFor(row.name),
-      sortOrder: 1000
-    }))
-  return [...base, ...extras]
-}
-
 const normalize = (value: string) => value.trim().toLowerCase()
 
 const aliasMap: Record<string, string> = {
@@ -153,18 +133,27 @@ const aliasMap: Record<string, string> = {
   其他收入: 'Other Income'
 }
 
+// Built once at module load so hot paths never scan `builtInCategories`.
+const definitionById = new Map<string, CategoryDefinition>(
+  builtInCategories.map((category) => [category.id, category])
+)
+
+const definitionByNormalizedKey = new Map<string, CategoryDefinition>()
+for (const category of builtInCategories) {
+  definitionByNormalizedKey.set(normalize(category.id), category)
+  definitionByNormalizedKey.set(normalize(category.displayName), category)
+}
+
 export const canonicalId = (stored: string): string => {
   const key = normalize(stored)
   if (!key) return stored
-  const direct = builtInCategories.find(
-    (category) => normalize(category.id) === key || normalize(category.displayName) === key
-  )
+  const direct = definitionByNormalizedKey.get(key)
   if (direct) return direct.id
   return aliasMap[key] ?? stored.trim()
 }
 
 export const definitionFor = (stored: string): CategoryDefinition | undefined =>
-  builtInCategories.find((category) => category.id === canonicalId(stored))
+  definitionById.get(canonicalId(stored))
 
 export const displayName = (stored: string): string =>
   definitionFor(stored)?.displayName ?? stored
@@ -174,3 +163,23 @@ export const emojiFor = (stored: string): string =>
 
 export const colorFor = (stored: string): string =>
   definitionFor(stored)?.colorHex ?? '#E8E8D8'
+
+/// Built-in categories plus user/imported categories of the same kind.
+export const categoryOptions = (
+  custom: CategorySourceRow[],
+  kind: CategoryKind
+): CategoryDefinition[] => {
+  const base = categoriesForKind(kind)
+  const known = new Set(base.map((category) => category.id))
+  const extras = custom
+    .filter((row) => row.kind === kind && !known.has(canonicalId(row.name)))
+    .map((row) => ({
+      id: canonicalId(row.name),
+      displayName: displayName(row.name),
+      kind,
+      emoji: row.icon || emojiFor(row.name),
+      colorHex: colorFor(row.name),
+      sortOrder: 1000
+    }))
+  return [...base, ...extras]
+}

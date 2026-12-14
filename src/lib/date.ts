@@ -17,6 +17,29 @@ export const parseLocalDate = (iso: string): LocalDate => {
 export const daysInMonth = (year: number, month: number) =>
   new Date(Date.UTC(year, month, 0)).getUTCDate()
 
+/**
+ * A LocalDate is only valid when all parts are integers and the day exists in
+ * that month. This rejects null dates such as "" (NaN-NaN-NaN) and dates like
+ * 2025-02-29 that would otherwise be silently normalized by Date.
+ */
+export const isValidLocalDate = (date: LocalDate) =>
+  Number.isInteger(date.year) &&
+  Number.isInteger(date.month) &&
+  Number.isInteger(date.day) &&
+  date.year >= 1 &&
+  date.year <= 9999 &&
+  date.month >= 1 &&
+  date.month <= 12 &&
+  date.day >= 1 &&
+  date.day <= daysInMonth(date.year, date.month)
+
+/** Strict `YYYY-MM-DD` parser used by forms before any write request. */
+export const parseDateInput = (value: string): LocalDate | null => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
+  const date = parseLocalDate(value)
+  return isValidLocalDate(date) ? date : null
+}
+
 export const makeDate = (year: number, month: number, day: number): LocalDate => ({
   year,
   month,
@@ -43,18 +66,6 @@ export const addMonths = (date: LocalDate, months: number): LocalDate => {
   return makeDate(year, month, date.day)
 }
 
-export const addYears = (date: LocalDate, years: number) =>
-  addMonths(date, years * 12)
-
-export const addDays = (date: LocalDate, days: number): LocalDate => {
-  const value = new Date(Date.UTC(date.year, date.month - 1, date.day + days))
-  return {
-    year: value.getUTCFullYear(),
-    month: value.getUTCMonth() + 1,
-    day: value.getUTCDate()
-  }
-}
-
 export const daysBetween = (from: LocalDate, to: LocalDate) => {
   const start = Date.UTC(from.year, from.month - 1, from.day)
   const end = Date.UTC(to.year, to.month - 1, to.day)
@@ -79,6 +90,10 @@ export const money = (cents: number) => {
   const value = Math.abs(cents) / 100
   return value.toFixed(2)
 }
+
+/** Money with an explicit sign, for net totals that refunds can push below 0. */
+export const moneyWithSign = (cents: number) =>
+  `${cents < 0 ? '-' : ''}¥${money(cents)}`
 
 export const centsFromInput = (text: string): number | null => {
   const cleaned = text.replace(/,/g, '').trim()
