@@ -713,7 +713,26 @@ const rpcHandlers: Record<string, (params: any) => any> = {
 }
 
 const auth = {
-  getSession: async () => ({ data: { session }, error: null }),
+  getSession: async () => {
+    // Simulate auth-js consuming an implicit recovery hash
+    // (#access_token=...&type=recovery) on page load.
+    if (!session && typeof window !== 'undefined' && window.location.hash) {
+      const hashParams = new URLSearchParams(window.location.hash.slice(1))
+      if (
+        hashParams.get('type') === 'recovery' &&
+        hashParams.get('access_token')
+      ) {
+        const email = 'recovery@example.invalid'
+        let user = users.get(email)
+        if (!user) {
+          user = { id: newId(), email, password: '' }
+          users.set(email, user)
+        }
+        session = makeSession(user)
+      }
+    }
+    return { data: { session }, error: null }
+  },
   onAuthStateChange: (
     callback: (event: string, next: Session | null) => void
   ) => {

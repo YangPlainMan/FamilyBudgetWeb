@@ -2,6 +2,49 @@
 
 > 每次更新都记录：**问题 / 原因 / 处理 / 验证 / 提交**，方便在 GitHub 上直接看懂改动逻辑。
 
+## 2026-12-20 · 找回密码修复（PKCE 回调识别 + 跨设备重置）
+
+### 问题
+
+- PKCE 流程下找回密码邮件链接回跳只带 `?code=...`，不带 `type=recovery`；
+  App 没有进入「设置新密码」页面，而是直接进入首页；
+- PKCE 的 code verifier 存在发起请求的浏览器里，电脑发邮件、手机点链接会失败。
+
+### 原因
+
+- `App` 只在 URL 带 `type=recovery` 或收到 `PASSWORD_RECOVERY` 事件时显示重置页，
+  PKCE 回调两者都没有；
+- Supabase 免费层默认邮件模板不能修改（Management API 返回 400
+  `entitlement_required`），无法改用 `token_hash` 模板链接。
+
+### 处理
+
+- 新增 `src/lib/authRecovery.ts`：发起重置时写入 30 分钟本机恢复标记，
+  App 识别 PKCE 回调并进入重置页，重置完成/取消/正常登录时清理；
+- 登录页的 `resetPasswordForEmail` 改用独立的 implicit-flow 客户端
+  （仅恢复邮件使用 implicit）：邮件链接回跳带
+  `#access_token=...&type=recovery`，不依赖本机 verifier，**电脑发、手机点
+  或手机发、电脑点都可以**；
+- 主客户端仍保持 PKCE；auth-js 会消费 implicit 恢复 hash 并触发
+  `PASSWORD_RECOVERY`，App 处理并清理 URL；
+- 提示文案更新；E2E 新增「忘记密码请求」与「跨设备 hash 恢复设置新密码」
+  两条用例（共 8 条）。
+
+### 验证
+
+```text
+npm run lint         -> 0 errors
+npm run format:check -> 通过
+npm run check        -> 18 files / 114 tests passed
+npm run test:e2e     -> 8 passed（本地 Chrome）
+npm run build        -> 成功
+Supabase 模板 PATCH  -> 400 entitlement_required（免费层不支持自定义模板，未改动）
+```
+
+### 提交
+
+- 见下一行提交记录。
+
 ## 2026-12-20 · 测试金字塔补齐（SQL/RLS CI + Playwright E2E + Lint）
 
 ### 问题

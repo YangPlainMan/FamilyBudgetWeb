@@ -11,6 +11,10 @@ import type { Session } from '@supabase/supabase-js'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { supabase } from './lib/supabase'
 import { clearUserPins } from './lib/categoryPins'
+import {
+  clearPasswordResetPending,
+  hasRecentPasswordResetPending
+} from './lib/authRecovery'
 import Login from './components/Login'
 import Home from './components/Home'
 import AddTransaction from './components/AddTransaction'
@@ -116,7 +120,10 @@ const recoveryLinkPresent = (): boolean => {
   const rawHash = window.location.hash.startsWith('#')
     ? window.location.hash.slice(1)
     : ''
-  return new URLSearchParams(rawHash).get('type') === 'recovery'
+  if (new URLSearchParams(rawHash).get('type') === 'recovery') return true
+  // PKCE recovery callbacks only carry ?code=..., so rely on the marker set
+  // when the reset email was requested in this browser.
+  return hasRecentPasswordResetPending()
 }
 
 const inviteFromLocation = (): string | null => {
@@ -1018,6 +1025,7 @@ export default function App() {
     setData(null)
     dataHouseholdRef.current = null
     setUndoDelete(null)
+    clearPasswordResetPending()
   }
 
   if (!ready) {
@@ -1032,8 +1040,12 @@ export default function App() {
     return (
       <ResetPassword
         email={session.user.email ?? ''}
-        onDone={() => setRecovery(false)}
+        onDone={() => {
+          clearPasswordResetPending()
+          setRecovery(false)
+        }}
         onCancel={async () => {
+          clearPasswordResetPending()
           setRecovery(false)
           await supabase.auth.signOut()
         }}

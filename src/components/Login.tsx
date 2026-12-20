@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react'
-import { supabase } from '../lib/supabase'
+import { requestPasswordReset, supabase } from '../lib/supabase'
+import {
+  clearPasswordResetPending,
+  markPasswordResetPending
+} from '../lib/authRecovery'
 
 type Mode = 'signin' | 'signup' | 'forgot'
 
@@ -37,16 +41,18 @@ export default function Login() {
 
     try {
       if (mode === 'forgot') {
-        const { error: resetError } = await supabase.auth.resetPasswordForEmail(
+        const { error: resetError } = await requestPasswordReset(
           email.trim(),
-          { redirectTo }
+          redirectTo
         )
         if (resetError) throw resetError
+        markPasswordResetPending()
         setMessage(
-          '如果该邮箱已注册，重置密码邮件会在几分钟内送达。请点击邮件里的链接设置新密码。'
+          '如果该邮箱已注册，重置密码邮件会在几分钟内送达。请点击邮件里的链接设置新密码（可以在手机或电脑任意浏览器打开，链接 1 小时内有效）。'
         )
         return
       }
+      clearPasswordResetPending()
       if (mode === 'signin') {
         const { error: signInError } = await supabase.auth.signInWithPassword({
           email: email.trim(),

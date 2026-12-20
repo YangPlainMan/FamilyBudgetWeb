@@ -57,6 +57,35 @@ test.describe('FamilyBudgetWeb 关键路径', () => {
     await expect(page.locator('button[aria-label="记一笔"]')).toBeVisible()
   })
 
+  test('忘记密码请求会提示并在本机记录恢复标记', async ({ page }) => {
+    await page.goto('/')
+    await page.getByRole('button', { name: '忘记密码？' }).click()
+    await page.getByLabel('邮箱').fill(EMAIL)
+    await page.getByRole('button', { name: '发送重置邮件' }).click()
+    await expect(page.getByText(/可以在手机或电脑任意浏览器打开/)).toBeVisible()
+    const pending = await page.evaluate(() =>
+      localStorage.getItem('familybudget.passwordResetPending')
+    )
+    expect(pending).toBeTruthy()
+  })
+
+  test('跨设备恢复链接（隐式 hash）会进入设置新密码页面', async ({ page }) => {
+    // Simulates clicking the recovery email link on a different device/browser:
+    // the implicit callback carries tokens in the hash, no PKCE verifier needed.
+    await page.goto(
+      '/#access_token=e2e-token&refresh_token=e2e-refresh&expires_in=3600&type=recovery'
+    )
+    await expect(
+      page.getByRole('heading', { name: '设置新密码' })
+    ).toBeVisible()
+    await page.getByLabel('新密码', { exact: true }).fill('new-password-123')
+    await page
+      .getByLabel('确认新密码', { exact: true })
+      .fill('new-password-123')
+    await page.getByRole('button', { name: '保存新密码' }).click()
+    await expect(page.locator('button[aria-label="记一笔"]')).toBeVisible()
+  })
+
   test('记一笔 → 编辑 → 删除 → 撤销', async ({ page }) => {
     page.on('dialog', (dialog) => void dialog.accept())
     await signUp(page)
