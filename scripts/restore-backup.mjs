@@ -30,7 +30,10 @@ const TABLES = [
   { name: 'budget_alerts', conflict: 'id' },
   { name: 'audit_logs', conflict: 'id' },
   { name: 'tags', conflict: 'id' },
-  { name: 'transaction_tags', conflict: 'transaction_id,tag_id' }
+  { name: 'transaction_tags', conflict: 'transaction_id,tag_id' },
+  { name: 'recurring_rules', conflict: 'id' },
+  { name: 'recurring_occurrences', conflict: 'id' },
+  { name: 'push_subscriptions', conflict: 'id' }
 ]
 
 const args = process.argv.slice(2)

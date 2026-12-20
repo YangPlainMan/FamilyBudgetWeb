@@ -60,5 +60,5 @@ node scripts/backup.mjs --verify backups/familybudget-....json
 
 - `auth.users` 及其密码/确认状态不在 REST 备份范围内，恢复账号需通过 Supabase
   Auth Admin 或重新邀请；账本数据本身完整保留。
-- 备份范围是 `public` schema 的 14 张业务表；Storage/Edge Functions 当前未使用。
+- 备份范围是 `public` schema 的 17 张业务表（含周期规则/occurrences/push 订阅）；Storage/Edge Functions 当前未使用。
 - 恢复脚本不做业务级冲突合并：目标表已有同 ID 行时以备份覆盖。
