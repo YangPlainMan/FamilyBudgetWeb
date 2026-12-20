@@ -1,28 +1,15 @@
 import type { ArchiveJson } from './data'
-import {
-  isValidLocalDate,
-  isoDate,
-  isoDateTime,
-  type LocalDate
-} from './date'
-import {
-  parseTagNameList,
-  serializeTagNameList
-} from './tags'
+import { isValidLocalDate, isoDate, isoDateTime, type LocalDate } from './date'
+import { parseTagNameList, serializeTagNameList } from './tags'
 
 type Row = string[]
 
 export type CSVKind =
-  | 'external'
-  | 'transactions'
-  | 'plans'
-  | 'budgets'
-  | 'accounts'
-  | 'unknown'
+  'external' | 'transactions' | 'plans' | 'budgets' | 'accounts' | 'unknown'
 
 const normalize = (value: string) =>
   value
-    .replace(/^﻿/, '')
+    .replace(/^\uFEFF/, '')
     .trim()
     .toLowerCase()
     .replace(/\s+/g, ' ')
@@ -118,7 +105,7 @@ export const transactionsToExternalCsv = (
 
 /** Minimal RFC4180-ish CSV parser: quotes, doubled quotes, CRLF/LF, BOM. */
 export const parseCSV = (input: string): Row[] => {
-  const text = input.replace(/^﻿/, '')
+  const text = input.replace(/^\uFEFF/, '')
   const rows: Row[] = []
   let row: Row = []
   let field = ''
@@ -239,9 +226,7 @@ const normalizeImportTime = (value: string): string => {
 }
 
 const importOccurredAt = (datePart: string, rest: string): string | null => {
-  const candidate = new Date(
-    `${datePart}T${normalizeImportTime(rest)}+08:00`
-  )
+  const candidate = new Date(`${datePart}T${normalizeImportTime(rest)}+08:00`)
   const safe = Number.isNaN(candidate.getTime())
     ? new Date(`${datePart}T00:00:00+08:00`)
     : candidate
@@ -271,7 +256,8 @@ const sha256Hex = async (text: string): Promise<string> => {
   let second = 0x01000193
   for (let index = 0; index < text.length; index += 1) {
     first = Math.imul(first ^ text.charCodeAt(index), 0x01000193) >>> 0
-    second = Math.imul(second ^ (text.charCodeAt(index) + index), 0x85ebca6b) >>> 0
+    second =
+      Math.imul(second ^ (text.charCodeAt(index) + index), 0x85ebca6b) >>> 0
   }
   return (
     first.toString(16).padStart(8, '0') +
@@ -390,7 +376,8 @@ const parseOwnTransactions = (rows: Row[]): ArchiveJson => {
     if (!occurredOn) continue
     const amount = Number(cell(row, amountIndex))
     if (!Number.isFinite(amount)) continue
-    const occurredAt = cell(row, occurredAtIndex) || `${occurredOnText}T00:00:00Z`
+    const occurredAt =
+      cell(row, occurredAtIndex) || `${occurredOnText}T00:00:00Z`
     const tagNames = parseTagNameList(cell(row, tagsIndex))
     transactions.push({
       id,

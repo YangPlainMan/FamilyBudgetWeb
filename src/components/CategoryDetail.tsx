@@ -141,11 +141,16 @@ export default function CategoryDetail({
   const carryover = rollover?.carryoverCents ?? 0
   const annualBudget = rollover?.annualBudgetCents ?? budget.amountCents * 12
   const annualRemaining =
-    rollover?.annualRemainingCents ??
-    annualBudget - projection.spentCents
+    rollover?.annualRemainingCents ?? annualBudget - projection.spentCents
 
   return (
-    <div className="modal-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="分类明细">
+    <div
+      className="modal-page"
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="分类明细"
+    >
       <div className="modal-header">
         <span className="modal-title">分类明细</span>
         <button className="icon-button" onClick={onClose} aria-label="关闭">
@@ -171,9 +176,7 @@ export default function CategoryDetail({
                 {monthTitle(budget.period.start)} · {items.length} 笔
               </p>
             </div>
-            <strong
-              className={`detail-spent ${over ? 'negative' : ''}`}
-            >
+            <strong className={`detail-spent ${over ? 'negative' : ''}`}>
               {moneyWithSign(projection.spentCents)}
             </strong>
           </div>
@@ -289,7 +292,7 @@ export default function CategoryDetail({
                         : ''
                       const editable = canEditTransaction(transaction)
                       const row = transaction.categoryId
-                        ? tree.byId.get(transaction.categoryId) ?? null
+                        ? (tree.byId.get(transaction.categoryId) ?? null)
                         : null
                       const content = (
                         <>
@@ -321,9 +324,7 @@ export default function CategoryDetail({
                             {refund ? '+' : '-'}¥
                             {money(transaction.amountCents)}
                           </span>
-                          {editable && (
-                            <span className="row-chevron">›</span>
-                          )}
+                          {editable && <span className="row-chevron">›</span>}
                         </>
                       )
 
@@ -337,10 +338,7 @@ export default function CategoryDetail({
                           {content}
                         </button>
                       ) : (
-                        <div
-                          className="transaction-row"
-                          key={transaction.id}
-                        >
+                        <div className="transaction-row" key={transaction.id}>
                           {content}
                         </div>
                       )

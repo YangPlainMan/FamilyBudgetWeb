@@ -78,7 +78,7 @@ export const writeBootstrapCache = (
     version: VERSION,
     savedAt: Date.now(),
     bootstrap,
-    month: sameHousehold ? current?.month ?? null : null
+    month: sameHousehold ? (current?.month ?? null) : null
   })
 }
 

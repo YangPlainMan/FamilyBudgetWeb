@@ -177,7 +177,8 @@ export default function Home({
     )
       .filter(
         (budget) =>
-          Boolean(budget.categoryId || budget.category) && budget.amountCents > 0
+          Boolean(budget.categoryId || budget.category) &&
+          budget.amountCents > 0
       )
       .map(entryFor)
     const budgetAmounts = new Map<string, number>()
@@ -201,8 +202,7 @@ export default function Home({
       .map((parent) => ({
         parent,
         leaves: childrenOf(tree, parent.id, { includeArchived: true }).filter(
-          (leaf) =>
-            leaf.kind === 'expense' && !isLegacyInternalName(leaf.name)
+          (leaf) => leaf.kind === 'expense' && !isLegacyInternalName(leaf.name)
         )
       }))
       .filter((group) => group.leaves.length > 0)
@@ -261,7 +261,7 @@ export default function Home({
     const groups = new Map<string, CategoryBudgetGroup>()
     for (const entry of entries) {
       const parent = entry.category?.parent_id
-        ? tree.byId.get(entry.category.parent_id) ?? null
+        ? (tree.byId.get(entry.category.parent_id) ?? null)
         : null
       const key = parent?.id ?? '__unknown__'
       const group =
@@ -341,11 +341,7 @@ export default function Home({
       </header>
 
       <div className="month-header">
-        <button
-          className="round-button"
-          onClick={onPrev}
-          aria-label="上个月"
-        >
+        <button className="round-button" onClick={onPrev} aria-label="上个月">
           <ChevronLeft />
         </button>
         <div className="month-title">
@@ -468,7 +464,10 @@ export default function Home({
             aria-label="分类预算列表，按父分类分组，可上下滑动查看"
           >
             {categoryGroups.map((group) => (
-              <div className="category-budget-group" key={group.parent?.id ?? group.label}>
+              <div
+                className="category-budget-group"
+                key={group.parent?.id ?? group.label}
+              >
                 <div className="category-budget-parent">
                   <span>
                     {group.parent ? (
@@ -514,7 +513,9 @@ export default function Home({
                       {category ? (
                         <CategoryGlyph row={category} />
                       ) : (
-                        <CategoryGlyph emoji={emojiFor(budget.category ?? '')} />
+                        <CategoryGlyph
+                          emoji={emojiFor(budget.category ?? '')}
+                        />
                       )}
                       <div className="category-budget-body">
                         <div className="category-budget-line">
@@ -580,9 +581,7 @@ export default function Home({
                     <span className="expense">
                       ↑ {moneyWithSign(group.expenseCents)}
                     </span>
-                    <span className="income">
-                      ↓ {money(group.incomeCents)}
-                    </span>
+                    <span className="income">↓ {money(group.incomeCents)}</span>
                   </span>
                 </div>
                 <div className="day-card">
@@ -590,17 +589,18 @@ export default function Home({
                     const editable = canEditTransaction(transaction)
                     const refund = transaction.type === 'refund'
                     const transfer = transaction.type === 'transfer'
-                    const positive =
-                      transaction.type === 'income' || refund
+                    const positive = transaction.type === 'income' || refund
                     const categoryRow = transaction.categoryId
-                      ? tree.byId.get(transaction.categoryId) ?? null
+                      ? (tree.byId.get(transaction.categoryId) ?? null)
                       : null
                     const content = (
                       <>
                         {categoryRow ? (
                           <CategoryGlyph row={categoryRow} />
                         ) : (
-                          <CategoryGlyph emoji={emojiFor(transaction.category)} />
+                          <CategoryGlyph
+                            emoji={emojiFor(transaction.category)}
+                          />
                         )}
                         <div className="transaction-main">
                           <span>

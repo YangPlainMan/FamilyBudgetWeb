@@ -8,3 +8,6 @@ supabase/.temp/
 
 supabase/.env
 backups/
+
+test-results/
+playwright-report/

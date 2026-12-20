@@ -17,6 +17,7 @@
 0010_category_v2.sql                   # 分类 v2 模板
 0011_transaction_tags.sql              # 流水标签
 0012_integrity_and_atomicity.sql       # 原子写入、乐观锁、软删除、边界校验
+0013_service_role_grants.sql           # service_role 表权限（服务器端备份/恢复）
 ```
 
 0001–0003 与 iOS 工程 `../FamilyBudget/supabase/migrations` 一致，已共同部署在
@@ -36,9 +37,23 @@
 
 ## 自动化测试
 
+本地/CI 用临时 PostgreSQL 16 跑全部迁移 + SQL 测试（需要 Docker，服务器需
+`wal_level=logical`，脚本已带）：
+
+```bash
+npm run test:db
+```
+
+等价于：用 `supabase/tests/ci_bootstrap.sql` 创建角色/`auth.users`/`auth.uid()`/
+`supabase_realtime` publication → 依次执行 `migrations/0001`–`0013` →
+执行 `rls_test.sql`、`invite_rpc_test.sql`、`integrity_0012_test.sql`。
+
+也可以对真实 Supabase 项目手动跑（Management API）：
+
 ```bash
 ./supabase/query.sh supabase/tests/rls_test.sql
 ./supabase/query.sh supabase/tests/invite_rpc_test.sql
+./supabase/query.sh supabase/tests/integrity_0012_test.sql
 ```
 
 测试会创建临时用户/家庭并在结束时清理。**在正式库上运行前先确认没有冲突的

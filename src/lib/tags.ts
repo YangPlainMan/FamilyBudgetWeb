@@ -26,9 +26,8 @@ export const normalizeTagName = (name: string): string => name.trim()
 export const tagNameKey = (name: string): string =>
   normalizeTagName(name).toLowerCase()
 
-export const tagNameLength = (name: string): number => [
-  ...normalizeTagName(name)
-].length
+export const tagNameLength = (name: string): number =>
+  [...normalizeTagName(name)].length
 
 export const validateTagName = (raw: string): string | null => {
   const name = normalizeTagName(raw ?? '')
@@ -86,9 +85,8 @@ export const compareTags = (left: TagRow, right: TagRow): number => {
   )
 }
 
-export const sortTagsForDisplay = (
-  tags: readonly TagRow[]
-): TagRow[] => [...tags].sort(compareTags)
+export const sortTagsForDisplay = (tags: readonly TagRow[]): TagRow[] =>
+  [...tags].sort(compareTags)
 
 /** Tags that may be newly attached to a transaction (archived excluded). */
 export const selectableTags = (tags: readonly TagRow[]): TagRow[] =>
@@ -113,9 +111,7 @@ export const hasTagNameConflict = (
 ): boolean => {
   const key = tagNameKey(name)
   if (!key) return false
-  return tags.some(
-    (tag) => tag.id !== exceptId && tagNameKey(tag.name) === key
-  )
+  return tags.some((tag) => tag.id !== exceptId && tagNameKey(tag.name) === key)
 }
 
 export interface TagToggleResult {
@@ -160,9 +156,7 @@ export const validateTagIdsForTransaction = (
 ): TagRow[] => {
   const uniqueIds = [...new Set(tagIds)]
   if (uniqueIds.length > MAX_TAGS_PER_TRANSACTION) {
-    throw new Error(
-      `每笔流水最多选择 ${MAX_TAGS_PER_TRANSACTION} 个标签`
-    )
+    throw new Error(`每笔流水最多选择 ${MAX_TAGS_PER_TRANSACTION} 个标签`)
   }
   const byId = new Map(allTags.map((tag) => [tag.id, tag]))
   const existing = new Set(options.existingTagIds ?? [])

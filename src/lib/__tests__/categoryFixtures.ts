@@ -1,8 +1,5 @@
 import type { CategoryRow } from '../data'
-import {
-  legacyParentName,
-  templateParents
-} from '../categoryTemplate'
+import { legacyParentName, templateParents } from '../categoryTemplate'
 
 export const makeCategory = (
   input: Partial<CategoryRow> & { id: string; name: string }
@@ -23,13 +20,9 @@ export const templateParentId = (slug: string) => `tpl-parent-${slug}`
 export const templateLeafId = (slug: string) => `tpl-leaf-${slug}`
 
 /** Deterministic row set mirroring the 0009 migration template. */
-export const templateCategoryRows = (
-  householdId = 'h1'
-): CategoryRow[] =>
+export const templateCategoryRows = (householdId = 'h1'): CategoryRow[] =>
   templateParents.flatMap((parent) => {
-    const parentId = templateParentId(
-      parent.name.replace('__tpl.parent.', '')
-    )
+    const parentId = templateParentId(parent.name.replace('__tpl.parent.', ''))
     return [
       makeCategory({
         id: parentId,

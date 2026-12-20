@@ -56,4 +56,3 @@ export const date = (year: number, month: number, day: number): LocalDate => ({
   month,
   day
 })
-

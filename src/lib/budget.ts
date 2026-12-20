@@ -12,7 +12,8 @@ import type { TagRow } from './tags'
 export type BudgetPeriodKind = 'monthly' | 'annual'
 export type BudgetScope = 'monthlyTotal' | 'monthlyCategory' | 'annualTotal'
 export type TransactionType = 'expense' | 'income' | 'transfer' | 'refund'
-export type BudgetStatus = 'unconfigured' | 'healthy' | 'warning' | 'exhausted' | 'overspent'
+export type BudgetStatus =
+  'unconfigured' | 'healthy' | 'warning' | 'exhausted' | 'overspent'
 
 export interface BudgetPeriod {
   kind: BudgetPeriodKind
@@ -100,8 +101,11 @@ export const defaultSettings: BudgetCycleSettings = {
   annualStartDay: 1
 }
 
-const startDate = (year: number, month: number, desiredDay: number): LocalDate =>
-  makeDate(year, month, desiredDay)
+const startDate = (
+  year: number,
+  month: number,
+  desiredDay: number
+): LocalDate => makeDate(year, month, desiredDay)
 
 export const monthlyPeriod = (
   date: LocalDate,
@@ -262,7 +266,10 @@ export const validateCategoryBudgets = (
       throw new Error('分类预算必须与月度总预算同周期')
     }
   }
-  const sum = categoryBudgets.reduce((total, budget) => total + budget.amountCents, 0)
+  const sum = categoryBudgets.reduce(
+    (total, budget) => total + budget.amountCents,
+    0
+  )
   if (sum > monthlyTotalCents) {
     throw new Error('分类预算总和不能超过月度总预算')
   }
@@ -284,7 +291,10 @@ const selectedPlans = (
         ? categoryKey(plan.categoryId, plan.category)
         : '__total__'
     const existing = result.get(key)
-    if (!existing || compareDates(plan.effectiveFrom, existing.effectiveFrom) > 0) {
+    if (
+      !existing ||
+      compareDates(plan.effectiveFrom, existing.effectiveFrom) > 0
+    ) {
       result.set(key, plan)
     }
   }
@@ -332,7 +342,9 @@ export const materializeMonthly = (
   }
 
   const categoryBudgets = [...categoryPlans.values()]
-    .sort((left, right) => (left.category ?? '').localeCompare(right.category ?? ''))
+    .sort((left, right) =>
+      (left.category ?? '').localeCompare(right.category ?? '')
+    )
     .map((plan) => ({
       id: uuid(),
       scope: 'monthlyCategory' as const,
@@ -395,9 +407,12 @@ export const spendingIndex = (
 
   for (const transaction of transactions) {
     if (period && !containsDate(period, transaction.occurredOn)) continue
-    if (transaction.type !== 'expense' && transaction.type !== 'refund') continue
+    if (transaction.type !== 'expense' && transaction.type !== 'refund')
+      continue
     const signed =
-      transaction.type === 'refund' ? -transaction.amountCents : transaction.amountCents
+      transaction.type === 'refund'
+        ? -transaction.amountCents
+        : transaction.amountCents
     totalCents += signed
     const key = categoryKey(transaction.categoryId, transaction.category)
     byCategory.set(key, (byCategory.get(key) ?? 0) + signed)
@@ -406,7 +421,10 @@ export const spendingIndex = (
   return { totalCents, byCategory }
 }
 
-const projectionForSpent = (budget: Budget, spent: number): BudgetProjection => {
+const projectionForSpent = (
+  budget: Budget,
+  spent: number
+): BudgetProjection => {
   const remaining = budget.amountCents - spent
   const over = Math.max(0, spent - budget.amountCents)
   let status: BudgetStatus
@@ -444,7 +462,9 @@ export const projectWithSpending = (
 ): BudgetProjection => {
   const spent =
     budget.scope === 'monthlyCategory'
-      ? index.byCategory.get(categoryKey(budget.categoryId, budget.category)) ?? 0
+      ? (index.byCategory.get(
+          categoryKey(budget.categoryId, budget.category)
+        ) ?? 0)
       : index.totalCents
   return projectionForSpent(budget, spent)
 }

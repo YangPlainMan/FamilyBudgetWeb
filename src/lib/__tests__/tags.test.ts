@@ -122,21 +122,18 @@ describe('tag selection and archive semantics', () => {
       )
     ).toThrow('最多选择 5 个标签')
     expect(
-      validateTagIdsForTransaction(
-        tags,
-        [tags[0].id, tags[0].id, tags[1].id],
-        { householdId: 'h1' }
-      ).map((tag) => tag.id)
+      validateTagIdsForTransaction(tags, [tags[0].id, tags[0].id, tags[1].id], {
+        householdId: 'h1'
+      }).map((tag) => tag.id)
     ).toEqual([tags[0].id, tags[1].id])
   })
 
   it('only allows active tags for new attachments but keeps existing archived tags on edit', () => {
     expect(isTagArchived(archived)).toBe(true)
     expect(isTagSelectable(archived)).toBe(false)
-    expect(selectableTags([social, archived, travel]).map((tag) => tag.id)).toEqual([
-      social.id,
-      travel.id
-    ])
+    expect(
+      selectableTags([social, archived, travel]).map((tag) => tag.id)
+    ).toEqual([social.id, travel.id])
     expect(() =>
       validateTagIdsForTransaction([social, archived], [archived.id], {
         householdId: 'h1'
@@ -221,14 +218,16 @@ describe('tag filtering OR logic', () => {
       )
     ).toEqual(['tx-1', 'tx-2'])
     expect(
-      filterTransactionsByTagIds(taggedTransactions, [social.id, travel.id]).map(
-        (tx) => tx.id
-      )
+      filterTransactionsByTagIds(taggedTransactions, [
+        social.id,
+        travel.id
+      ]).map((tx) => tx.id)
     ).toEqual(['tx-1', 'tx-2', 'tx-3'])
     expect(
-      filterTransactionsByTagIds(taggedTransactions, [travel.id, archived.id]).map(
-        (tx) => tx.id
-      )
+      filterTransactionsByTagIds(taggedTransactions, [
+        travel.id,
+        archived.id
+      ]).map((tx) => tx.id)
     ).toEqual(['tx-1', 'tx-3', 'tx-4', 'tx-5'])
   })
 

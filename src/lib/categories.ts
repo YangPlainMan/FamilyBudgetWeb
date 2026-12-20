@@ -10,31 +10,185 @@ export interface CategoryDefinition {
 }
 
 export const expenseCategories: CategoryDefinition[] = [
-  { id: 'Dining', displayName: '吃饭', kind: 'expense', emoji: '🍚', colorHex: '#F3C6C2', sortOrder: 0 },
-  { id: 'Beverage', displayName: '饮料', kind: 'expense', emoji: '🧋', colorHex: '#C9D8F0', sortOrder: 1 },
-  { id: 'Fruit', displayName: '水果', kind: 'expense', emoji: '🍎', colorHex: '#F6D7A7', sortOrder: 2 },
-  { id: 'Snack', displayName: '零食', kind: 'expense', emoji: '🍪', colorHex: '#F7C6C7', sortOrder: 3 },
-  { id: 'Daily Use', displayName: '日常用品', kind: 'expense', emoji: '🧻', colorHex: '#F3D3CF', sortOrder: 4 },
-  { id: 'Traffic', displayName: '交通', kind: 'expense', emoji: '🚗', colorHex: '#BFD2F0', sortOrder: 5 },
-  { id: 'Recreation', displayName: '娱乐', kind: 'expense', emoji: '🎮', colorHex: '#F6E2A6', sortOrder: 6 },
-  { id: 'Clothing', displayName: '服饰', kind: 'expense', emoji: '👕', colorHex: '#C9D6EF', sortOrder: 7 },
-  { id: 'Housing', displayName: '居住', kind: 'expense', emoji: '🏠', colorHex: '#BFE0C6', sortOrder: 8 },
-  { id: 'Digital', displayName: '数码', kind: 'expense', emoji: '📱', colorHex: '#C8E2EA', sortOrder: 9 },
-  { id: 'Learn', displayName: '学习', kind: 'expense', emoji: '📚', colorHex: '#C9D8F0', sortOrder: 10 },
-  { id: 'Medicine', displayName: '医疗', kind: 'expense', emoji: '💊', colorHex: '#F4C3C3', sortOrder: 11 },
-  { id: 'Beauty', displayName: '美容', kind: 'expense', emoji: '✨', colorHex: '#F2C9D8', sortOrder: 12 },
-  { id: 'Shopping', displayName: '购物', kind: 'expense', emoji: '🛍️', colorHex: '#BFE0C6', sortOrder: 13 },
-  { id: 'Gift', displayName: '礼物', kind: 'expense', emoji: '🎁', colorHex: '#F3C6C2', sortOrder: 14 },
-  { id: 'Others', displayName: '其他', kind: 'expense', emoji: '⋯', colorHex: '#D9D9CC', sortOrder: 15 }
+  {
+    id: 'Dining',
+    displayName: '吃饭',
+    kind: 'expense',
+    emoji: '🍚',
+    colorHex: '#F3C6C2',
+    sortOrder: 0
+  },
+  {
+    id: 'Beverage',
+    displayName: '饮料',
+    kind: 'expense',
+    emoji: '🧋',
+    colorHex: '#C9D8F0',
+    sortOrder: 1
+  },
+  {
+    id: 'Fruit',
+    displayName: '水果',
+    kind: 'expense',
+    emoji: '🍎',
+    colorHex: '#F6D7A7',
+    sortOrder: 2
+  },
+  {
+    id: 'Snack',
+    displayName: '零食',
+    kind: 'expense',
+    emoji: '🍪',
+    colorHex: '#F7C6C7',
+    sortOrder: 3
+  },
+  {
+    id: 'Daily Use',
+    displayName: '日常用品',
+    kind: 'expense',
+    emoji: '🧻',
+    colorHex: '#F3D3CF',
+    sortOrder: 4
+  },
+  {
+    id: 'Traffic',
+    displayName: '交通',
+    kind: 'expense',
+    emoji: '🚗',
+    colorHex: '#BFD2F0',
+    sortOrder: 5
+  },
+  {
+    id: 'Recreation',
+    displayName: '娱乐',
+    kind: 'expense',
+    emoji: '🎮',
+    colorHex: '#F6E2A6',
+    sortOrder: 6
+  },
+  {
+    id: 'Clothing',
+    displayName: '服饰',
+    kind: 'expense',
+    emoji: '👕',
+    colorHex: '#C9D6EF',
+    sortOrder: 7
+  },
+  {
+    id: 'Housing',
+    displayName: '居住',
+    kind: 'expense',
+    emoji: '🏠',
+    colorHex: '#BFE0C6',
+    sortOrder: 8
+  },
+  {
+    id: 'Digital',
+    displayName: '数码',
+    kind: 'expense',
+    emoji: '📱',
+    colorHex: '#C8E2EA',
+    sortOrder: 9
+  },
+  {
+    id: 'Learn',
+    displayName: '学习',
+    kind: 'expense',
+    emoji: '📚',
+    colorHex: '#C9D8F0',
+    sortOrder: 10
+  },
+  {
+    id: 'Medicine',
+    displayName: '医疗',
+    kind: 'expense',
+    emoji: '💊',
+    colorHex: '#F4C3C3',
+    sortOrder: 11
+  },
+  {
+    id: 'Beauty',
+    displayName: '美容',
+    kind: 'expense',
+    emoji: '✨',
+    colorHex: '#F2C9D8',
+    sortOrder: 12
+  },
+  {
+    id: 'Shopping',
+    displayName: '购物',
+    kind: 'expense',
+    emoji: '🛍️',
+    colorHex: '#BFE0C6',
+    sortOrder: 13
+  },
+  {
+    id: 'Gift',
+    displayName: '礼物',
+    kind: 'expense',
+    emoji: '🎁',
+    colorHex: '#F3C6C2',
+    sortOrder: 14
+  },
+  {
+    id: 'Others',
+    displayName: '其他',
+    kind: 'expense',
+    emoji: '⋯',
+    colorHex: '#D9D9CC',
+    sortOrder: 15
+  }
 ]
 
 export const incomeCategories: CategoryDefinition[] = [
-  { id: 'Salary', displayName: '工资', kind: 'income', emoji: '💰', colorHex: '#BFE0C6', sortOrder: 0 },
-  { id: 'Bonus', displayName: '奖金', kind: 'income', emoji: '🏆', colorHex: '#F6E2A6', sortOrder: 1 },
-  { id: 'Red Packet', displayName: '红包', kind: 'income', emoji: '🧧', colorHex: '#F3C6C2', sortOrder: 2 },
-  { id: 'Investment', displayName: '理财收益', kind: 'income', emoji: '📈', colorHex: '#BFD2F0', sortOrder: 3 },
-  { id: 'Refund', displayName: '退款', kind: 'income', emoji: '↩️', colorHex: '#C9E2EA', sortOrder: 4 },
-  { id: 'Other Income', displayName: '其他收入', kind: 'income', emoji: '➕', colorHex: '#D9D9CC', sortOrder: 5 }
+  {
+    id: 'Salary',
+    displayName: '工资',
+    kind: 'income',
+    emoji: '💰',
+    colorHex: '#BFE0C6',
+    sortOrder: 0
+  },
+  {
+    id: 'Bonus',
+    displayName: '奖金',
+    kind: 'income',
+    emoji: '🏆',
+    colorHex: '#F6E2A6',
+    sortOrder: 1
+  },
+  {
+    id: 'Red Packet',
+    displayName: '红包',
+    kind: 'income',
+    emoji: '🧧',
+    colorHex: '#F3C6C2',
+    sortOrder: 2
+  },
+  {
+    id: 'Investment',
+    displayName: '理财收益',
+    kind: 'income',
+    emoji: '📈',
+    colorHex: '#BFD2F0',
+    sortOrder: 3
+  },
+  {
+    id: 'Refund',
+    displayName: '退款',
+    kind: 'income',
+    emoji: '↩️',
+    colorHex: '#C9E2EA',
+    sortOrder: 4
+  },
+  {
+    id: 'Other Income',
+    displayName: '其他收入',
+    kind: 'income',
+    emoji: '➕',
+    colorHex: '#D9D9CC',
+    sortOrder: 5
+  }
 ]
 
 export const builtInCategories = [...expenseCategories, ...incomeCategories]

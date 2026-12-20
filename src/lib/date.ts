@@ -40,7 +40,11 @@ export const parseDateInput = (value: string): LocalDate | null => {
   return isValidLocalDate(date) ? date : null
 }
 
-export const makeDate = (year: number, month: number, day: number): LocalDate => ({
+export const makeDate = (
+  year: number,
+  month: number,
+  day: number
+): LocalDate => ({
   year,
   month,
   day: Math.min(day, daysInMonth(year, month))
@@ -48,7 +52,11 @@ export const makeDate = (year: number, month: number, day: number): LocalDate =>
 
 export const todayLocal = (): LocalDate => {
   const now = new Date()
-  return { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() }
+  return {
+    year: now.getFullYear(),
+    month: now.getMonth() + 1,
+    day: now.getDate()
+  }
 }
 
 export const compareDates = (a: LocalDate, b: LocalDate) => {
@@ -62,7 +70,7 @@ export const sameDate = (a: LocalDate, b: LocalDate) => compareDates(a, b) === 0
 export const addMonths = (date: LocalDate, months: number): LocalDate => {
   const total = date.year * 12 + (date.month - 1) + months
   const year = Math.floor(total / 12)
-  const month = ((total % 12) + 12) % 12 + 1
+  const month = (((total % 12) + 12) % 12) + 1
   return makeDate(year, month, date.day)
 }
 

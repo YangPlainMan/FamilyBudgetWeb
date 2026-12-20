@@ -67,16 +67,22 @@ describe('cycle settings validation', () => {
   it('accepts valid settings including leap-day annual starts', () => {
     expect(validateCycleSettings(base)).toBeNull()
     expect(
-      validateCycleSettings({ ...base, annualStartMonth: 2, annualStartDay: 29 })
+      validateCycleSettings({
+        ...base,
+        annualStartMonth: 2,
+        annualStartDay: 29
+      })
     ).toBeNull()
-    expect(
-      validateCycleSettings({ ...base, monthlyStartDay: 31 })
-    ).toBeNull()
+    expect(validateCycleSettings({ ...base, monthlyStartDay: 31 })).toBeNull()
   })
 
   it('rejects out-of-range and non-integer values', () => {
-    expect(validateCycleSettings({ ...base, monthlyStartDay: 0 })).not.toBeNull()
-    expect(validateCycleSettings({ ...base, monthlyStartDay: 32 })).not.toBeNull()
+    expect(
+      validateCycleSettings({ ...base, monthlyStartDay: 0 })
+    ).not.toBeNull()
+    expect(
+      validateCycleSettings({ ...base, monthlyStartDay: 32 })
+    ).not.toBeNull()
     expect(
       validateCycleSettings({ ...base, monthlyStartDay: 1.5 })
     ).not.toBeNull()
@@ -93,10 +99,18 @@ describe('cycle settings validation', () => {
 
   it('rejects a day that does not exist in the annual month', () => {
     expect(
-      validateCycleSettings({ ...base, annualStartMonth: 2, annualStartDay: 30 })
+      validateCycleSettings({
+        ...base,
+        annualStartMonth: 2,
+        annualStartDay: 30
+      })
     ).not.toBeNull()
     expect(
-      validateCycleSettings({ ...base, annualStartMonth: 4, annualStartDay: 31 })
+      validateCycleSettings({
+        ...base,
+        annualStartMonth: 4,
+        annualStartDay: 31
+      })
     ).not.toBeNull()
   })
 })

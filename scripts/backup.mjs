@@ -55,7 +55,10 @@ const loadDotEnv = (path) => {
     const eq = trimmed.indexOf('=')
     if (eq < 0) continue
     const key = trimmed.slice(0, eq).trim()
-    const value = trimmed.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '')
+    const value = trimmed
+      .slice(eq + 1)
+      .trim()
+      .replace(/^['"]|['"]$/g, '')
     if (!process.env[key]) process.env[key] = value
   }
 }
@@ -64,7 +67,9 @@ const checksumTables = (tables) =>
   createHash('sha256').update(JSON.stringify(tables)).digest('hex')
 
 const countsOf = (tables) =>
-  Object.fromEntries(Object.entries(tables).map(([name, rows]) => [name, rows.length]))
+  Object.fromEntries(
+    Object.entries(tables).map(([name, rows]) => [name, rows.length])
+  )
 
 const verify = (file) => {
   const backup = JSON.parse(readFileSync(file, 'utf8'))
@@ -78,13 +83,19 @@ const verify = (file) => {
   const counts = countsOf(backup.tables)
   for (const [table, count] of Object.entries(backup.counts ?? {})) {
     if (counts[table] !== count) {
-      throw new Error(`表 ${table} 行数不一致：期望 ${count}，实际 ${counts[table]}`)
+      throw new Error(
+        `表 ${table} 行数不一致：期望 ${count}，实际 ${counts[table]}`
+      )
     }
   }
   console.log(
     `备份有效：${backup.createdAt}，共 ${Object.values(counts).reduce((a, b) => a + b, 0)} 行`
   )
-  console.log(Object.entries(counts).map(([t, n]) => `${t}=${n}`).join(' '))
+  console.log(
+    Object.entries(counts)
+      .map(([t, n]) => `${t}=${n}`)
+      .join(' ')
+  )
 }
 
 const main = async () => {
@@ -119,7 +130,9 @@ const main = async () => {
       const response = await fetch(endpoint, { headers })
       if (!response.ok) {
         const body = await response.text()
-        throw new Error(`导出 ${name} 失败：HTTP ${response.status} ${body.slice(0, 200)}`)
+        throw new Error(
+          `导出 ${name} 失败：HTTP ${response.status} ${body.slice(0, 200)}`
+        )
       }
       const page = await response.json()
       if (!Array.isArray(page)) {

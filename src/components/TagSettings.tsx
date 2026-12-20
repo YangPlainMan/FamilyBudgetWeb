@@ -1,9 +1,6 @@
 import { useDialogA11y } from '../lib/useDialogA11y'
 import { useEffect, useMemo, useState } from 'react'
-import {
-  COLOR_PRESETS,
-  EMOJI_PRESETS
-} from '../lib/categoryTemplate'
+import { COLOR_PRESETS, EMOJI_PRESETS } from '../lib/categoryTemplate'
 import {
   createTag,
   loadTagUsageCounts,
@@ -129,10 +126,7 @@ export default function TagSettings({
     () => ordered.filter((row) => !isTagArchived(row)),
     [ordered]
   )
-  const archivedRows = useMemo(
-    () => ordered.filter(isTagArchived),
-    [ordered]
-  )
+  const archivedRows = useMemo(() => ordered.filter(isTagArchived), [ordered])
 
   const reload = async () => {
     const next = await loadTags(household.id)
@@ -186,11 +180,12 @@ export default function TagSettings({
       setError(problem)
       return
     }
-    const sortOrder = rows.reduce(
-      (max, row) =>
-        Math.max(max, Number.isFinite(row.sort_order) ? row.sort_order : 0),
-      -1
-    ) + 1
+    const sortOrder =
+      rows.reduce(
+        (max, row) =>
+          Math.max(max, Number.isFinite(row.sort_order) ? row.sort_order : 0),
+        -1
+      ) + 1
     const ok = await run(
       'add',
       () =>
@@ -252,7 +247,13 @@ export default function TagSettings({
 
   if (!canManage) {
     return (
-      <div className="modal-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="标签管理">
+      <div
+        className="modal-page"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="标签管理"
+      >
         <div className="modal-header">
           <span className="modal-title">标签管理</span>
           <button className="text-button accent" onClick={onClose}>
@@ -269,10 +270,7 @@ export default function TagSettings({
   const renderRow = (row: TagRow) => (
     <div key={row.id} className="tag-manage-block">
       <div className="tag-manage-row">
-        <span
-          className="emoji-bubble"
-          style={{ background: tagColor(row) }}
-        >
+        <span className="emoji-bubble" style={{ background: tagColor(row) }}>
           {tagEmoji(row)}
         </span>
         <div className="tag-manage-main">
@@ -280,9 +278,7 @@ export default function TagSettings({
             {row.name}
             {row.archived_at ? '（已归档）' : ''}
           </span>
-          <span className="muted small">
-            使用中 {usage[row.id] ?? 0} 笔
-          </span>
+          <span className="muted small">使用中 {usage[row.id] ?? 0} 笔</span>
         </div>
         <span className="tag-manage-actions">
           <button
@@ -350,7 +346,13 @@ export default function TagSettings({
   )
 
   return (
-    <div className="modal-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="标签管理">
+    <div
+      className="modal-page"
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="标签管理"
+    >
       <div className="modal-header">
         <button className="text-button" onClick={onClose}>
           关闭
@@ -362,7 +364,8 @@ export default function TagSettings({
       <div className="modal-body category-settings tag-settings">
         <p className="muted small">
           标签为家庭共享，独立于分类体系，可用于社交、节日、出差、旅行、报销等交叉标记。
-          每笔流水最多 5 个标签；名称 1-{TAG_NAME_MAX_LENGTH} 字，同一家庭内不区分大小写唯一
+          每笔流水最多 5 个标签；名称 1-{TAG_NAME_MAX_LENGTH}{' '}
+          字，同一家庭内不区分大小写唯一
           （已归档名称也保留）。仅所有者/管理员可新增、编辑、归档或恢复，不能删除。
         </p>
 

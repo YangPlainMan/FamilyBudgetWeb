@@ -1,0 +1,224 @@
+import { expect, test, type Download, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+
+const EMAIL = 'e2e-user@example.invalid'
+const PASSWORD = 'e2e-password-123'
+
+async function signUp(page: Page, email = EMAIL) {
+  await page.goto('/')
+  await page.getByRole('button', { name: '注册' }).click()
+  await page.getByLabel('邮箱').fill(email)
+  await page.getByLabel('密码').fill(PASSWORD)
+  await page.getByRole('button', { name: '创建账户' }).click()
+  await expect(page.locator('button[aria-label="记一笔"]')).toBeVisible()
+}
+
+async function openAccountItem(page: Page, label: string) {
+  await page.locator('button[aria-label="账户"]').click()
+  await page.getByRole('button', { name: label }).click()
+}
+
+async function addTransaction(
+  page: Page,
+  amount: string,
+  note: string,
+  category = '在家做饭'
+) {
+  await page.locator('button[aria-label="记一笔"]').click()
+  await page.locator('.category-tile', { hasText: category }).click()
+  await page.getByPlaceholder('金额').fill(amount)
+  await page.getByPlaceholder('可选').fill(note)
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.locator('.edit-page')).toHaveCount(0)
+}
+
+const expenseAmount = (page: Page) =>
+  page.locator('.summary-card[aria-label="查看支出明细"] .summary-amount')
+
+test.describe('FamilyBudgetWeb 关键路径', () => {
+  test('注册登录与退出后重新登录', async ({ page }) => {
+    await signUp(page)
+    await expect(
+      page.getByText('还没有设置月度预算').or(page.getByText('预算 ¥'))
+    ).toBeVisible()
+
+    // 退出登录
+    await page.locator('button[aria-label="账户"]').click()
+    await page.getByRole('button', { name: '退出登录' }).click()
+    const submit = page
+      .locator('form')
+      .getByRole('button', { name: '登录', exact: true })
+    await expect(submit).toBeVisible()
+
+    // 重新登录
+    await page.getByLabel('邮箱').fill(EMAIL)
+    await page.getByLabel('密码').fill(PASSWORD)
+    await submit.click()
+    await expect(page.locator('button[aria-label="记一笔"]')).toBeVisible()
+  })
+
+  test('记一笔 → 编辑 → 删除 → 撤销', async ({ page }) => {
+    page.on('dialog', (dialog) => void dialog.accept())
+    await signUp(page)
+
+    await addTransaction(page, '12.34', '午餐')
+    await expect(expenseAmount(page)).toContainText('12.34')
+
+    // 编辑金额
+    await page.locator('button.transaction-row', { hasText: '12.34' }).click()
+    await page.getByPlaceholder('金额').fill('23.45')
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('.edit-page')).toHaveCount(0)
+    await expect(expenseAmount(page)).toContainText('23.45')
+
+    // 删除 → 撤销 toast → 恢复
+    await page.locator('button.transaction-row', { hasText: '23.45' }).click()
+    await page.getByRole('button', { name: '删除这笔流水' }).click()
+    await expect(page.locator('.edit-page')).toHaveCount(0)
+    await expect(expenseAmount(page)).toContainText('0.00')
+    await expect(page.getByText('已删除流水')).toBeVisible()
+    await page.getByRole('button', { name: '撤销' }).click()
+    await expect(expenseAmount(page)).toContainText('23.45')
+  })
+
+  test('预算设置保存后首页更新', async ({ page }) => {
+    await signUp(page)
+    await openAccountItem(page, '预算设置')
+    const dialog = page.getByRole('dialog', { name: '预算设置' })
+    await expect(dialog).toBeVisible()
+    // 默认「跟随分类合计」开启，月度输入框为只读；先关闭它
+    await dialog.locator('.switch').click()
+    await dialog
+      .locator('.form-row', { hasText: '月度总预算' })
+      .locator('input')
+      .fill('8888')
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: '预算设置' })).toHaveCount(0)
+    await expect(page.getByText('预算 ¥8888.00')).toBeVisible()
+  })
+
+  test('分类管理与标签管理：新增后可在记一笔中选择', async ({ page }) => {
+    await signUp(page)
+
+    await openAccountItem(page, '分类管理')
+    const categoryDialog = page.getByRole('dialog', { name: '分类管理' })
+    await expect(categoryDialog).toBeVisible()
+    await categoryDialog
+      .getByPlaceholder('父分类名称，如 餐饮')
+      .fill('测试父类')
+    await categoryDialog.getByRole('button', { name: '添加父分类' }).click()
+    await expect(
+      categoryDialog.locator('.category-manage-name', { hasText: '测试父类' })
+    ).toBeVisible()
+
+    await categoryDialog
+      .getByLabel('选择父分类')
+      .selectOption({ label: '支出 · 测试父类' })
+    await categoryDialog
+      .getByPlaceholder('二级分类名称，如 在家做饭')
+      .fill('测试子类')
+    await categoryDialog.getByRole('button', { name: '添加二级分类' }).click()
+    await expect(
+      categoryDialog.locator('.category-manage-name', { hasText: '测试子类' })
+    ).toBeVisible()
+    await categoryDialog.getByRole('button', { name: '关闭' }).click()
+
+    await openAccountItem(page, '标签管理')
+    const tagDialog = page.getByRole('dialog', { name: '标签管理' })
+    await expect(tagDialog).toBeVisible()
+    await tagDialog.getByLabel('新标签名称').fill('旅行')
+    await tagDialog.getByRole('button', { name: '添加标签' }).click()
+    await expect(tagDialog.getByText('旅行').first()).toBeVisible()
+    await tagDialog.getByRole('button', { name: '关闭' }).click()
+
+    // 新增的分类与标签在记一笔表单中可用
+    await page.locator('button[aria-label="记一笔"]').click()
+    await expect(
+      page.locator('.category-tile', { hasText: '测试子类' })
+    ).toBeVisible()
+    await page.locator('.tag-option', { hasText: '旅行' }).click()
+    await page.locator('.category-tile', { hasText: '测试子类' }).click()
+    await page.getByPlaceholder('金额').fill('66')
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(expenseAmount(page)).toContainText('66.00')
+  })
+
+  test('导出 JSON 备份并导入新的流水', async ({ page }) => {
+    await signUp(page)
+    await addTransaction(page, '10', '已有流水')
+
+    await openAccountItem(page, '导入 / 导出数据')
+    const dataDialog = page.getByRole('dialog', { name: '导入 / 导出数据' })
+    await expect(dataDialog).toBeVisible()
+
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      dataDialog.getByRole('button', { name: /导出 JSON 备份/ }).click()
+    ])
+    const exported = JSON.parse(
+      readFileSync((await (download as Download).path()) as string, 'utf8')
+    )
+    expect(exported.schemaVersion).toBe(1)
+    expect(exported.transactions).toHaveLength(1)
+
+    const archive = {
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      plans: [],
+      periods: [],
+      transactions: [
+        {
+          id: '99999999-9999-4999-8999-999999999999',
+          occurredAt: '2026-12-05T12:00:00Z',
+          occurredOn: { year: 2026, month: 12, day: 5 },
+          type: 'expense',
+          amountCents: 5500,
+          category: '在家做饭',
+          note: '导入测试',
+          account: 'Default',
+          currency: 'CNY',
+          source: 'web',
+          createdAt: '2026-12-05T12:00:00Z'
+        }
+      ]
+    }
+    await dataDialog
+      .locator('input[type="file"][accept*="json"]')
+      .setInputFiles({
+        name: 'import.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(archive))
+      })
+    await expect(dataDialog.getByText(/导入完成：1 条流水/)).toBeVisible()
+    await dataDialog.getByRole('button', { name: '关闭' }).click()
+    await expect(expenseAmount(page)).toContainText('65.00')
+  })
+
+  test('导入外部 CSV 账单并去重', async ({ page }) => {
+    await signUp(page)
+    await openAccountItem(page, '导入 / 导出数据')
+    const dataDialog = page.getByRole('dialog', { name: '导入 / 导出数据' })
+    const csv = [
+      'Date,Income Or Expenditure,Amount,Type,Remarks',
+      '2026-12-06,Expenditure,42.50,在家做饭,CSV 午餐',
+      '2026-12-07,Income,100.00,工资,CSV 收入'
+    ].join('\n')
+    const input = dataDialog.locator('input[type="file"][accept*="csv"]')
+    await input.setInputFiles({
+      name: 'bill.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(csv)
+    })
+    await expect(dataDialog.getByText(/CSV 导入完成：2 条流水/)).toBeVisible()
+
+    // 同一文件再次导入：稳定 ID 去重，不新增
+    await input.setInputFiles({
+      name: 'bill.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(csv)
+    })
+    await expect(dataDialog.getByText(/CSV 导入完成：0 条流水/)).toBeVisible()
+    await dataDialog.getByRole('button', { name: '关闭' }).click()
+    await expect(expenseAmount(page)).toContainText('42.50')
+  })
+})

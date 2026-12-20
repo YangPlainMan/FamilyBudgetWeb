@@ -15,9 +15,68 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
-          cache: "npm"
+          node-version: '22'
+          cache: 'npm'
       - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
       - run: npm run check
       - run: git diff --check
       - run: BASE_PATH=/FamilyBudgetWeb/ npm run build
+
+  db:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start PostgreSQL 16
+        run: |
+          docker run -d --name fb-pg \
+            -e POSTGRES_PASSWORD=postgres \
+            -e POSTGRES_DB=postgres \
+            -p 5432:5432 \
+            postgres:16 -c wal_level=logical
+      - name: Wait for PostgreSQL
+        run: |
+          until docker exec fb-pg pg_isready -U postgres; do sleep 1; done
+      - name: Apply bootstrap and migrations
+        run: |
+          run_sql() {
+            docker exec -i fb-pg psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q
+          }
+          run_sql < supabase/tests/ci_bootstrap.sql
+          for f in supabase/migrations/*.sql; do
+            echo "Applying $f"
+            run_sql < "$f"
+          done
+      - name: Run RLS, invite, and integrity tests
+        run: |
+          run_sql() {
+            docker exec -i fb-pg psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q
+          }
+          for t in \
+            supabase/tests/rls_test.sql \
+            supabase/tests/invite_rpc_test.sql \
+            supabase/tests/integrity_0012_test.sql; do
+            echo "Running $t"
+            run_sql < "$t"
+          done
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-artifacts
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7

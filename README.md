@@ -429,11 +429,26 @@ Safari 打开页面 → 分享 → **添加到主屏幕**。之后从主屏幕�
 ## 测试
 
 ```bash
-npm run check                      # tsc --noEmit + vitest run
+npm run check                      # tsc --noEmit + vitest run（18 文件 / 114 用例）
+npm run lint                       # ESLint（Babel 解析 TS/TSX + React Hooks）
+npm run format:check               # Prettier
+npm run test:db                    # PostgreSQL 16 + 全部迁移 + RLS/RPC/0012 SQL 测试（需 Docker）
+PLAYWRIGHT_CHANNEL=chrome npm run test:e2e   # Playwright 6 条关键路径（本地用系统 Chrome）
 BASE_PATH=/FamilyBudgetWeb/ npm run build
 ```
 
-数据库测试（Management API，需要 `supabase/.env` 中的 `SUPABASE_ACCESS_TOKEN`）：
+### 测试金字塔
+
+| 层 | 内容 |
+|---|---|
+| 单元测试（Vitest） | 聚合/周期/结转/分类树/标签/CSV/JSON/缓存/金额边界等纯逻辑 |
+| SQL 集成测试（PostgreSQL 16） | `supabase/tests/ci_bootstrap.sql` 模拟 Supabase auth/角色/publication；从零执行 `0001`–`0013` 迁移，再跑 `rls_test.sql`、`invite_rpc_test.sql`、`integrity_0012_test.sql`（原子 RPC、乐观锁、软删除、导入、权限） |
+| 浏览器 E2E（Playwright） | 登录/退出、记一笔→编辑→删除→撤销、预算设置、分类/标签管理、JSON 导出→导入、CSV 导入去重。测试使用 `VITE_E2E_MOCK=1` 的浏览器内 Supabase 替身（不联网、可重复）；真实数据库语义由 SQL 集成测试覆盖 |
+| 静态检查 | ESLint + Prettier + Dependabot |
+
+CI（`.github/workflows/ci.yml`）包含 `check` / `db` / `e2e` 三个 job；`deploy.yml` 部署前仍跑 `npm test`。
+
+部署到线上库的旧方式（Management API，需要 `supabase/.env` 中的 `SUPABASE_ACCESS_TOKEN`）：
 
 ```bash
 ./supabase/query.sh supabase/tests/rls_test.sql
@@ -504,7 +519,7 @@ CSV 导出与再导入回环、分类预算内部滑动、
 
 ## 可靠性与发布工程（2026-12-20）
 
-- 数据库迁移已补齐基线：`supabase/migrations/0001`–`0012` 可从零重建（说明见
+- 数据库迁移已补齐基线：`supabase/migrations/0001`–`0013` 可从零重建（说明见
   `supabase/README.md`）；
 - 写入改为原子 RPC（`0012_integrity_and_atomicity.sql`）：流水 + 标签同事务；
   导入的流水/标签/预算在单事务内完成；更新带乐观锁（`version`），并发修改会提示

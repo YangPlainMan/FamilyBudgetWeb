@@ -23,7 +23,10 @@ export default function Login() {
     }
   }, [])
 
-  const redirectTo = new URL(import.meta.env.BASE_URL, window.location.origin).toString()
+  const redirectTo = new URL(
+    import.meta.env.BASE_URL,
+    window.location.origin
+  ).toString()
   const privacyHref = `${import.meta.env.BASE_URL}privacy.html`
 
   const submit = async (event: React.FormEvent) => {
@@ -102,7 +105,9 @@ export default function Login() {
         )}
 
         {mode === 'forgot' && (
-          <p className="login-subtitle">输入注册邮箱，我们会发送重置密码链接。</p>
+          <p className="login-subtitle">
+            输入注册邮箱，我们会发送重置密码链接。
+          </p>
         )}
 
         <form onSubmit={submit} className="login-form">
@@ -123,7 +128,9 @@ export default function Login() {
                 type="password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                autoComplete={
+                  mode === 'signin' ? 'current-password' : 'new-password'
+                }
                 minLength={mode === 'signup' ? 8 : undefined}
                 required
               />

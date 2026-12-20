@@ -169,9 +169,9 @@ describe('0010 migration template parity', () => {
     expect(
       expenseParents.reduce((sum, row) => sum + row.leaves.length, 0)
     ).toBe(34)
-    expect(
-      incomeParents.reduce((sum, row) => sum + row.leaves.length, 0)
-    ).toBe(7)
+    expect(incomeParents.reduce((sum, row) => sum + row.leaves.length, 0)).toBe(
+      7
+    )
     expect(templateLeaves).toHaveLength(41)
     expect(templateParents).toHaveLength(15)
   })
@@ -192,8 +192,7 @@ describe('0010 migration template parity', () => {
           parent.name.startsWith('__tpl.parent.') &&
           parent.leaves.every(
             (leaf) =>
-              leaf.name.startsWith('__tpl.leaf.') &&
-              leaf.kind === parent.kind
+              leaf.name.startsWith('__tpl.leaf.') && leaf.kind === parent.kind
           )
       )
     ).toBe(true)
@@ -235,12 +234,10 @@ describe('0010 migration template parity', () => {
   it('keeps the import fallbacks on 其他支出 / 其他收入', () => {
     expect(fallbackLeafName('expense')).toBe('__tpl.leaf.other-expense')
     expect(fallbackLeafName('income')).toBe('__tpl.leaf.other-income-leaf')
-    expect(
-      leaves.get(fallbackLeafName('expense'))?.displayName
-    ).toBe('其他支出')
-    expect(
-      leaves.get(fallbackLeafName('income'))?.displayName
-    ).toBe('其他收入')
+    expect(leaves.get(fallbackLeafName('expense'))?.displayName).toBe(
+      '其他支出'
+    )
+    expect(leaves.get(fallbackLeafName('income'))?.displayName).toBe('其他收入')
   })
 
   it('lists each row exactly twice (migration + RPC) with no stray names', () => {
@@ -255,9 +252,7 @@ describe('0010 migration template parity', () => {
       expect(count, name).toBe(2)
     }
     expect(
-      [...counts.keys()].every(
-        (name) => parents.has(name) || leaves.has(name)
-      )
+      [...counts.keys()].every((name) => parents.has(name) || leaves.has(name))
     ).toBe(true)
   })
 
@@ -300,9 +295,7 @@ describe('0010 migration template parity', () => {
 
     // The migration normalizes each field only while it still equals 0009.
     expect(sql).toContain('_category_v2_old_parent_defaults')
-    expect(sql).toContain(
-      'when c.sort_order = o.sort_order then f.sort_order'
-    )
+    expect(sql).toContain('when c.sort_order = o.sort_order then f.sort_order')
     expect(sql).toContain(
       'when c.display_name is not distinct from o.display_name then f.display_name'
     )
@@ -348,7 +341,9 @@ describe('0010 migration template parity', () => {
     expect(sql).not.toContain("like '__tpl.%'")
     expect(sql).toContain("left(c.name, 6) = '__tpl.'")
     // No destructive statements against existing objects.
-    expect(sql).not.toMatch(/\bdrop\s+(table|column|policy|trigger|function)\b/i)
+    expect(sql).not.toMatch(
+      /\bdrop\s+(table|column|policy|trigger|function)\b/i
+    )
     expect(sql).not.toMatch(/\btruncate\b/i)
     expect(sql).not.toMatch(/disable\s+row\s+level\s+security/i)
     // 0009 is kept; the new script is additive.
@@ -356,18 +351,18 @@ describe('0010 migration template parity', () => {
   })
 
   it('routes unambiguous old names and leaves 其他购物 unresolved', () => {
-    expect(
-      legacyTemplateLeafAliases['__tpl.leaf.consumables']
-    ).toBe('__tpl.leaf.daily-home')
-    expect(
-      legacyTemplateLeafAliases['__tpl.leaf.home-goods']
-    ).toBe('__tpl.leaf.daily-home')
-    expect(legacyTemplateLeafAliases['日用消耗']).toBe(
+    expect(legacyTemplateLeafAliases['__tpl.leaf.consumables']).toBe(
       '__tpl.leaf.daily-home'
     )
+    expect(legacyTemplateLeafAliases['__tpl.leaf.home-goods']).toBe(
+      '__tpl.leaf.daily-home'
+    )
+    expect(legacyTemplateLeafAliases['日用消耗']).toBe('__tpl.leaf.daily-home')
     expect(legacyTemplateLeafAliases['服饰鞋包']).toBe('__tpl.leaf.clothing')
     expect(legacyTemplateLeafAliases['other-shopping']).toBeUndefined()
-    expect(legacyTemplateLeafAliases['__tpl.leaf.other-shopping']).toBeUndefined()
+    expect(
+      legacyTemplateLeafAliases['__tpl.leaf.other-shopping']
+    ).toBeUndefined()
     expect(legacyTemplateLeafAliases['其他购物']).toBeUndefined()
     // Parent labels must not be import aliases; 宠物 can still resolve to a
     // legacy leaf named 宠物.

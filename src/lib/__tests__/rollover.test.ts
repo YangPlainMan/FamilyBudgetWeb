@@ -178,7 +178,13 @@ describe('category rollover pre-indexing', () => {
 
   it('returns no rollovers without a monthly snapshot', () => {
     expect(
-      computeRollovers(null, plans, buildAnnualTransactions(), settings, yearPeriod)
+      computeRollovers(
+        null,
+        plans,
+        buildAnnualTransactions(),
+        settings,
+        yearPeriod
+      )
     ).toEqual({})
   })
 

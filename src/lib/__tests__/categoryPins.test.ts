@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { buildCategoryTree } from '../categoryTree'
+import { MAX_PINS, pinsKey, prunePins, togglePin } from '../categoryPins'
 import {
-  MAX_PINS,
-  pinsKey,
-  prunePins,
-  togglePin
-} from '../categoryPins'
-import { legacyRows, makeCategory, templateCategoryRows } from './categoryFixtures'
+  legacyRows,
+  makeCategory,
+  templateCategoryRows
+} from './categoryFixtures'
 
 const tree = buildCategoryTree([
   ...templateCategoryRows(),

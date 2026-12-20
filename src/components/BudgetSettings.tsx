@@ -96,7 +96,7 @@ export default function BudgetSettings({
     const byParent = new Map<string, BudgetLeafGroup>()
     for (const leaf of [...editableLeaves, ...readOnlyLeaves]) {
       const parent = leaf.parent_id
-        ? tree.byId.get(leaf.parent_id) ?? null
+        ? (tree.byId.get(leaf.parent_id) ?? null)
         : null
       const key = parent?.id ?? '__unknown__'
       const group =
@@ -220,8 +220,7 @@ export default function BudgetSettings({
       if (value === undefined || value.trim() === '') continue
       const cents = centsFromInput(value)
       if (cents === null) {
-        const label =
-          tree.byId.get(categoryId)?.display_name ?? '分类'
+        const label = tree.byId.get(categoryId)?.display_name ?? '分类'
         setError(`分类「${label}」金额无效`)
         return
       }
@@ -278,7 +277,13 @@ export default function BudgetSettings({
   }
 
   return (
-    <div className="modal-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="预算设置">
+    <div
+      className="modal-page"
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="预算设置"
+    >
       <div className="modal-header">
         <button className="text-button" onClick={onClose}>
           取消
@@ -299,7 +304,9 @@ export default function BudgetSettings({
         </div>
       ) : (
         <div className="modal-body">
-          <p className="muted small">修改的是本月预算；历史月份的快照不会被回写。</p>
+          <p className="muted small">
+            修改的是本月预算；历史月份的快照不会被回写。
+          </p>
 
           <section className="panel">
             <div className="switch-row">
@@ -394,7 +401,8 @@ export default function BudgetSettings({
             </div>
             <p className="muted small budget-rollover-note">
               预算只能设置在二级分类上；父分类金额为子分类自动合计。
-              每个分类按「月度预算 × 12」作为年度封顶。本月没花完的额度会自动结转到下个月；全年合计不会超过年度预算。
+              每个分类按「月度预算 ×
+              12」作为年度封顶。本月没花完的额度会自动结转到下个月；全年合计不会超过年度预算。
               历史分类与已归档分类的预算只读，但仍计入合计与校验。
             </p>
             <div className="budget-category-list">
@@ -402,71 +410,80 @@ export default function BudgetSettings({
                 const collapsible = isDefaultCollapsedCategory(group.parent)
                 const expanded =
                   !collapsible ||
-                  (group.parent ? expandedGroups.includes(group.parent.id) : false)
+                  (group.parent
+                    ? expandedGroups.includes(group.parent.id)
+                    : false)
                 return (
-                <div className="budget-category-group" key={group.parent?.id ?? group.label}>
-                  {collapsible && group.parent ? (
-                    <button
-                      type="button"
-                      className="budget-category-parent budget-category-toggle"
-                      aria-expanded={expanded}
-                      onClick={() => toggleGroup(group.parent!.id)}
-                    >
-                      <span>
-                        <CategoryGlyph row={group.parent} inline /> {group.label}
-                        {group.legacy ? '（历史）' : ''}
-                      </span>
-                      <span className="muted small">
-                        合计 ¥{money(groupSubtotal(group))} ·{' '}
-                        {expanded ? '收起' : '展开'}
-                      </span>
-                    </button>
-                  ) : (
-                    <div className="budget-category-parent">
-                      <span>
-                        {group.parent ? (
-                          <CategoryGlyph row={group.parent} inline />
-                        ) : (
-                          <span aria-hidden="true">🏷️</span>
-                        )}{' '}
-                        {group.label}
-                        {group.legacy ? '（历史）' : ''}
-                      </span>
-                      <span className="muted small">
-                        合计 ¥{money(groupSubtotal(group))}
-                      </span>
-                    </div>
-                  )}
-                  {expanded &&
-                    group.leaves.map((leaf) => {
-                    const editable = editableIds.has(leaf.id)
-                    return (
-                      <div className="budget-category-row" key={leaf.id}>
-                        <CategoryGlyph row={leaf} />
-                        <span className="budget-category-name">
-                          {categoryDisplayName(leaf)}
-                          {leaf.archived_at ? '（已归档）' : ''}
-                          {isLegacyLeaf(tree, leaf) ? '（历史）' : ''}
+                  <div
+                    className="budget-category-group"
+                    key={group.parent?.id ?? group.label}
+                  >
+                    {collapsible && group.parent ? (
+                      <button
+                        type="button"
+                        className="budget-category-parent budget-category-toggle"
+                        aria-expanded={expanded}
+                        onClick={() => toggleGroup(group.parent!.id)}
+                      >
+                        <span>
+                          <CategoryGlyph row={group.parent} inline />{' '}
+                          {group.label}
+                          {group.legacy ? '（历史）' : ''}
                         </span>
-                        {editable ? (
-                          <input
-                            className="budget-input"
-                            inputMode="decimal"
-                            placeholder="未设置"
-                            value={amounts[leaf.id] ?? ''}
-                            onChange={(event) =>
-                              updateAmount(leaf.id, event.target.value)
-                            }
-                          />
-                        ) : (
-                          <span className="budget-readonly">
-                            ¥{money(centsFromInput(amounts[leaf.id] ?? '') ?? 0)}
-                          </span>
-                        )}
+                        <span className="muted small">
+                          合计 ¥{money(groupSubtotal(group))} ·{' '}
+                          {expanded ? '收起' : '展开'}
+                        </span>
+                      </button>
+                    ) : (
+                      <div className="budget-category-parent">
+                        <span>
+                          {group.parent ? (
+                            <CategoryGlyph row={group.parent} inline />
+                          ) : (
+                            <span aria-hidden="true">🏷️</span>
+                          )}{' '}
+                          {group.label}
+                          {group.legacy ? '（历史）' : ''}
+                        </span>
+                        <span className="muted small">
+                          合计 ¥{money(groupSubtotal(group))}
+                        </span>
                       </div>
-                    )
-                  })}
-                </div>
+                    )}
+                    {expanded &&
+                      group.leaves.map((leaf) => {
+                        const editable = editableIds.has(leaf.id)
+                        return (
+                          <div className="budget-category-row" key={leaf.id}>
+                            <CategoryGlyph row={leaf} />
+                            <span className="budget-category-name">
+                              {categoryDisplayName(leaf)}
+                              {leaf.archived_at ? '（已归档）' : ''}
+                              {isLegacyLeaf(tree, leaf) ? '（历史）' : ''}
+                            </span>
+                            {editable ? (
+                              <input
+                                className="budget-input"
+                                inputMode="decimal"
+                                placeholder="未设置"
+                                value={amounts[leaf.id] ?? ''}
+                                onChange={(event) =>
+                                  updateAmount(leaf.id, event.target.value)
+                                }
+                              />
+                            ) : (
+                              <span className="budget-readonly">
+                                ¥
+                                {money(
+                                  centsFromInput(amounts[leaf.id] ?? '') ?? 0
+                                )}
+                              </span>
+                            )}
+                          </div>
+                        )
+                      })}
+                  </div>
                 )
               })}
               {groups.length === 0 && (

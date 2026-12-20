@@ -125,12 +125,7 @@ interface ParentSeed {
   icon: string
   color: string
   defaultCollapsed?: boolean
-  leaves: [
-    slug: string,
-    displayName: string,
-    icon: string,
-    color: string
-  ][]
+  leaves: [slug: string, displayName: string, icon: string, color: string][]
 }
 
 const expenseSeeds: ParentSeed[] = [
@@ -337,7 +332,8 @@ export const legacyParentName = (kind: CategoryKind): string =>
   `${LEGACY_PARENT_PREFIX}${kind}`
 
 export const isTemplateInternalName = (name: string): boolean =>
-  name.startsWith(TEMPLATE_PARENT_PREFIX) || name.startsWith(TEMPLATE_LEAF_PREFIX)
+  name.startsWith(TEMPLATE_PARENT_PREFIX) ||
+  name.startsWith(TEMPLATE_LEAF_PREFIX)
 
 export const isLegacyInternalName = (name: string): boolean =>
   name.startsWith(LEGACY_PARENT_PREFIX)

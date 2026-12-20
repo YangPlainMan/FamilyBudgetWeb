@@ -2,6 +2,47 @@
 
 > 每次更新都记录：**问题 / 原因 / 处理 / 验证 / 提交**，方便在 GitHub 上直接看懂改动逻辑。
 
+## 2026-12-20 · 测试金字塔补齐（SQL/RLS CI + Playwright E2E + Lint）
+
+### 问题
+
+- 最近两周功能迭代快，但验证依赖人工浏览器回归；
+- 已有 SQL 测试只能在线上库手动跑；0012 的原子 RPC 没有自动化回归；
+- 没有浏览器级关键路径测试，也没有 lint / 格式 / 依赖更新检查。
+
+### 处理
+
+- 新增 `supabase/tests/ci_bootstrap.sql`（模拟 Supabase 角色、`auth.users`、
+  `auth.uid()`、`supabase_realtime`，可在普通 PostgreSQL 16 上从零重建）；
+- 新增 `supabase/tests/integrity_0012_test.sql`（原子创建/更新+标签、版本冲突、
+  金额边界、软删/恢复、重复导入去重、预算导入权限）；
+- 新增 `scripts/test-db.sh` 与 `npm run test:db`；CI 增加 `db` job；
+- 新增 Playwright E2E（`e2e/app.spec.ts`，6 条关键路径）与
+  `src/lib/supabaseE2E.ts` 浏览器内 Supabase 替身（仅 `VITE_E2E_MOCK=1` 生效，
+  生产构建不包含）；CI 增加 `e2e` job；
+- 新增 ESLint（Babel 解析 TS/TSX，适配 TypeScript 7）+ Prettier +
+  Dependabot；修复 CSV 中不可见 BOM 字面量为 `\uFEFF`，分类选择补 aria-label；
+- CI `check` job 增加 lint 与 format:check；
+- 补充 `0013_service_role_grants.sql`：为 `service_role` 补齐 public 表/序列/函数权限，
+  修复 GitHub Actions 备份工作流（HTTP 42501 permission denied）；已应用到线上，
+  并手动触发 `backup.yml` 验证成功。
+
+### 验证
+
+```text
+npm run lint          -> 0 errors（10 条既有 exhaustive-deps warnings）
+npm run format:check  -> 通过
+npm run check         -> 18 files / 114 tests passed
+npm run build         -> 成功（主包 556.71 kB，E2E mock 未进入生产包）
+npm run test:e2e      -> 6 passed（本地 Chrome）
+SQL 测试（临时 PostgreSQL 16 从零建库）：
+  rls_test / invite_rpc_test / integrity_0012_test -> 全部 PASSED
+```
+
+### 提交
+
+- 未提交（工作区改动，待确认后提交/推送）。
+
 ## 2026-12-20 · 生产可靠性加固（密码重置 / 原子写入 / 备份 / CI）
 
 ### 问题

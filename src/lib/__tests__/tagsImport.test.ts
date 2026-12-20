@@ -26,9 +26,11 @@ vi.mock('../supabase', () => {
     let filters: ((row: any) => boolean)[] = []
     let orders: { col: string; asc: boolean }[] = []
     let mode: 'many' | 'single' | 'maybeSingle' = 'many'
-    let operation:
-      | { type: 'insert' | 'upsert'; rows: any[]; ignoreDuplicates?: boolean }
-      | null = null
+    let operation: {
+      type: 'insert' | 'upsert'
+      rows: any[]
+      ignoreDuplicates?: boolean
+    } | null = null
     let wantsSelect = false
 
     const run = () => {
@@ -107,7 +109,9 @@ vi.mock('../supabase', () => {
       },
       is: (col: string, value: any) => {
         filters.push((row) =>
-          value === null ? row[col] === null || row[col] === undefined : row[col] === value
+          value === null
+            ? row[col] === null || row[col] === undefined
+            : row[col] === value
         )
         return builder
       },
@@ -142,7 +146,10 @@ vi.mock('../supabase', () => {
         }
         return builder
       },
-      then: (resolve: (value: any) => void, reject?: (reason?: any) => void) => {
+      then: (
+        resolve: (value: any) => void,
+        reject?: (reason?: any) => void
+      ) => {
         try {
           resolve(run())
         } catch (error) {
@@ -158,7 +165,9 @@ vi.mock('../supabase', () => {
     if (name === 'import_transactions_atomic') {
       const insertedIds: string[] = []
       for (const row of params.p_transactions ?? []) {
-        if (tableData('transactions').some((existing) => existing.id === row.id)) {
+        if (
+          tableData('transactions').some((existing) => existing.id === row.id)
+        ) {
           continue
         }
         tableData('transactions').push({ ...row })
@@ -168,7 +177,10 @@ vi.mock('../supabase', () => {
       for (const link of params.p_tag_links ?? []) {
         if (!insertedIds.includes(link.transaction_id)) continue
         const tag = tableData('tags').find(
-          (t) => t.id === link.tag_id && t.household_id === params.p_household_id && !t.archived_at
+          (t) =>
+            t.id === link.tag_id &&
+            t.household_id === params.p_household_id &&
+            !t.archived_at
         )
         if (!tag) {
           return {
@@ -188,18 +200,26 @@ vi.mock('../supabase', () => {
         tableData('transaction_tags').push({ ...link })
         links += 1
       }
-      return { data: { inserted: insertedIds.length, tagLinks: links }, error: null }
+      return {
+        data: { inserted: insertedIds.length, tagLinks: links },
+        error: null
+      }
     }
     if (name === 'import_budget_atomic') {
       const plans = params.p_plans ?? []
       if (plans.length > 0) {
         for (const existing of tableData('budget_plans')) {
-          if (existing.household_id === params.p_household_id && existing.active) {
+          if (
+            existing.household_id === params.p_household_id &&
+            existing.active
+          ) {
             existing.active = false
           }
         }
         for (const plan of plans) {
-          const index = tableData('budget_plans').findIndex((row) => row.id === plan.id)
+          const index = tableData('budget_plans').findIndex(
+            (row) => row.id === plan.id
+          )
           if (index >= 0) {
             tableData('budget_plans')[index] = {
               ...tableData('budget_plans')[index],
@@ -244,7 +264,11 @@ vi.mock('../supabase', () => {
         periods += 1
       }
       return {
-        data: { plans: plans.length, periods, budgets: tableData('budget_instances').length },
+        data: {
+          plans: plans.length,
+          periods,
+          budgets: tableData('budget_instances').length
+        },
         error: null
       }
     }
@@ -353,17 +377,18 @@ describe('JSON tag import', () => {
       tagsSkipped: 0
     })
     expect(state.tables.tags.map((tag) => tag.name)).toEqual(['社交', '旅行'])
-    expect(
-      state.tables.tags.find((tag) => tag.name === '旅行')
-    ).toMatchObject({ emoji: '✈️', color: '#C9D8F0' })
+    expect(state.tables.tags.find((tag) => tag.name === '旅行')).toMatchObject({
+      emoji: '✈️',
+      color: '#C9D8F0'
+    })
     expect(state.tables.transaction_tags).toHaveLength(2)
-    const linkedTagIds = state.tables.transaction_tags.map((link) => link.tag_id)
+    const linkedTagIds = state.tables.transaction_tags.map(
+      (link) => link.tag_id
+    )
     expect(linkedTagIds).toContain('tag-social')
     expect(
       linkedTagIds.some((id) =>
-        state.tables.tags.some(
-          (tag) => tag.id === id && tag.name === '旅行'
-        )
+        state.tables.tags.some((tag) => tag.id === id && tag.name === '旅行')
       )
     ).toBe(true)
   })
@@ -475,8 +500,7 @@ describe('JSON tag import', () => {
     )
     expect(new Set(pairs).size).toBe(5)
     const names = state.tables.transaction_tags.map(
-      (link) =>
-        state.tables.tags.find((tag) => tag.id === link.tag_id)?.name
+      (link) => state.tables.tags.find((tag) => tag.id === link.tag_id)?.name
     )
     expect(names).toEqual(['标签1', '标签2', '标签3', '标签4', '标签5'])
   })

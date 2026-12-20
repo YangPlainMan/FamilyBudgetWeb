@@ -67,10 +67,7 @@ export const togglePin = (
   return { pins: [...current, id], changed: true }
 }
 
-export const readPins = (
-  userId: string,
-  householdId: string
-): string[] => {
+export const readPins = (userId: string, householdId: string): string[] => {
   if (typeof localStorage === 'undefined') return []
   try {
     const raw = localStorage.getItem(pinsKey(userId, householdId))

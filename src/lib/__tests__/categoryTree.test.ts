@@ -45,10 +45,9 @@ describe('category tree', () => {
     const tree = buildCategoryTree([parent, leaf, archived])
 
     expect(tree.roots.map((row) => row.id)).toEqual(['p-dining'])
-    expect(tree.childrenByParent.get('p-dining')?.map((row) => row.id)).toEqual([
-      'l-home',
-      'l-old'
-    ])
+    expect(tree.childrenByParent.get('p-dining')?.map((row) => row.id)).toEqual(
+      ['l-home', 'l-old']
+    )
     expect(categoryPath(tree, leaf)).toBe('餐饮 › 在家做饭')
     expect(selectableLeaves(tree, 'expense').map((row) => row.id)).toEqual([
       'l-home'
@@ -68,9 +67,13 @@ describe('category tree', () => {
     const legacy = legacyLeaves(tree, 'expense')
 
     expect(legacy.map((row) => row.id)).toEqual(['legacy-dining'])
-    expect(tree.legacyParents.map((row) => row.display_name)).toEqual(['未细分'])
+    expect(tree.legacyParents.map((row) => row.display_name)).toEqual([
+      '未细分'
+    ])
     expect(
-      selectableLeaves(tree, 'expense').some((row) => row.id === 'legacy-dining')
+      selectableLeaves(tree, 'expense').some(
+        (row) => row.id === 'legacy-dining'
+      )
     ).toBe(false)
     expect(
       tree.activeTemplateLeaves.some((row) => row.id === 'legacy-dining')

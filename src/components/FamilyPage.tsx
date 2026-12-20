@@ -192,7 +192,13 @@ export default function FamilyPage({
   }
 
   return (
-    <div className="modal-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="家庭与成员">
+    <div
+      className="modal-page"
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="家庭与成员"
+    >
       <div className="modal-header">
         <span className="modal-title">家庭</span>
         <button className="icon-button" onClick={onClose} aria-label="关闭">
@@ -259,7 +265,9 @@ export default function FamilyPage({
                             onClick={() => void changeRole(member)}
                             disabled={busy}
                           >
-                            {member.role === 'admin' ? '设为成员' : '设为管理员'}
+                            {member.role === 'admin'
+                              ? '设为成员'
+                              : '设为管理员'}
                           </button>
                         )}
                         <button

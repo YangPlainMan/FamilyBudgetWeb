@@ -231,9 +231,7 @@ export const SpendingPieChart = ({
         <div className="pie-center" aria-live="polite">
           {selectedSlice ? (
             <>
-              <span className="pie-selected-title">
-                {selectedSlice.label}
-              </span>
+              <span className="pie-selected-title">{selectedSlice.label}</span>
               <span className="pie-selected-meta">
                 {percentLabel(selectedSlice.cents, sliceTotal)}
               </span>

@@ -6,10 +6,7 @@ import {
   sumByType,
   totalBalances
 } from '../aggregate'
-import {
-  buildCategoryTree,
-  categorySpendingByParent
-} from '../categoryTree'
+import { buildCategoryTree, categorySpendingByParent } from '../categoryTree'
 import { makeCategory } from './categoryFixtures'
 import { date, makeTransaction } from './fixtures'
 
@@ -122,9 +119,7 @@ describe('shared aggregation', () => {
     const chartTotal = items.reduce((total, item) => total + item.cents, 0)
     expect(chartTotal).toBe(3500)
     // Dining parent net 2000, Fruit parent net 1500.
-    expect(
-      items.map(({ label, cents }) => ({ label, cents }))
-    ).toEqual([
+    expect(items.map(({ label, cents }) => ({ label, cents }))).toEqual([
       { label: '餐饮', cents: 2000 },
       { label: '水果', cents: 1500 }
     ])

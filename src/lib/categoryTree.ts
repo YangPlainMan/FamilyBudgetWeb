@@ -51,8 +51,7 @@ export const isDefaultCollapsedCategory = (
   row: CategoryRow | null | undefined
 ): boolean => row?.default_collapsed === true
 
-export const isParentCategory = (row: CategoryRow): boolean =>
-  !row.parent_id
+export const isParentCategory = (row: CategoryRow): boolean => !row.parent_id
 
 export const isLegacyParent = (row: CategoryRow): boolean =>
   row.name === legacyParentName(row.kind) || isLegacyInternalName(row.name)
@@ -60,10 +59,7 @@ export const isLegacyParent = (row: CategoryRow): boolean =>
 export const isSystemCategory = (row: CategoryRow): boolean =>
   isSystemInternalName(row.name)
 
-export const isLegacyLeaf = (
-  tree: CategoryTree,
-  row: CategoryRow
-): boolean => {
+export const isLegacyLeaf = (tree: CategoryTree, row: CategoryRow): boolean => {
   if (!row.parent_id) return false
   const parent = tree.byId.get(row.parent_id)
   return Boolean(parent && isLegacyParent(parent))
@@ -78,9 +74,8 @@ const compareRows = (left: CategoryRow, right: CategoryRow): number => {
   return leftName.localeCompare(rightName, 'zh-CN')
 }
 
-const mapFor = (
-  rows: CategoryRow[]
-): Map<string, CategoryRow> => new Map(rows.map((row) => [row.id, row]))
+const mapFor = (rows: CategoryRow[]): Map<string, CategoryRow> =>
+  new Map(rows.map((row) => [row.id, row]))
 
 export const buildCategoryTree = (rows: CategoryRow[]): CategoryTree => {
   const byId = mapFor(rows)
@@ -155,7 +150,7 @@ export const buildCategoryTree = (rows: CategoryRow[]): CategoryTree => {
 export const categoryFor = (
   tree: CategoryTree,
   id: string | null | undefined
-): CategoryRow | null => (id ? tree.byId.get(id) ?? null : null)
+): CategoryRow | null => (id ? (tree.byId.get(id) ?? null) : null)
 
 export const categoryPath = (
   tree: CategoryTree,
@@ -183,8 +178,7 @@ export const childrenOf = (
 export const selectableLeaves = (
   tree: CategoryTree,
   kind: CategoryKind
-): CategoryRow[] =>
-  tree.activeTemplateLeaves.filter((row) => row.kind === kind)
+): CategoryRow[] => tree.activeTemplateLeaves.filter((row) => row.kind === kind)
 
 /**
  * Resolve the category shown when opening the add/edit form.
@@ -213,13 +207,12 @@ export const initialCategorySelection = (
     (row) =>
       Boolean(row.parent_id) &&
       row.kind === kind &&
-      (row.name === canonical ||
-        (row.display_name ?? '').trim() === canonical)
+      (row.name === canonical || (row.display_name ?? '').trim() === canonical)
   )
   if (match) return match.id
   return (
-    tree.leaves.find((row) => row.kind === kind && row.name === canonical)?.id ??
-    ''
+    tree.leaves.find((row) => row.kind === kind && row.name === canonical)
+      ?.id ?? ''
   )
 }
 
@@ -280,9 +273,7 @@ export const selectableGroups = (
   kind: CategoryKind
 ): CategoryGroup[] =>
   tree.activeParents
-    .filter(
-      (parent) => parent.kind === kind && !isLegacyParent(parent)
-    )
+    .filter((parent) => parent.kind === kind && !isLegacyParent(parent))
     .map((parent) => ({
       parent,
       leaves: childrenOf(tree, parent.id).filter(
@@ -298,12 +289,7 @@ export interface ImportCategoryResolution {
   category: CategoryRow | null
   /** Which lookup step produced the result. */
   reason:
-    | 'internal'
-    | 'display'
-    | 'template-alias'
-    | 'alias'
-    | 'legacy'
-    | 'fallback'
+    'internal' | 'display' | 'template-alias' | 'alias' | 'legacy' | 'fallback'
   /** The requested name could not be matched and fell back to 其他/其他收入. */
   fallback: boolean
 }
@@ -337,8 +323,7 @@ export const resolveImportCategory = (
     // user-created label is never silently merged into a built-in category.
     const display = leaves.find(
       (row) =>
-        !isLegacyLeaf(tree, row) &&
-        (row.display_name ?? '').trim() === value
+        !isLegacyLeaf(tree, row) && (row.display_name ?? '').trim() === value
     )
     if (display) {
       return { category: display, reason: 'display', fallback: false }
@@ -434,10 +419,7 @@ export const categorySpendingByParent = (
   transactions: TransactionRecord[],
   tree: CategoryTree
 ): CategorySpendingParent[] => {
-  const byLeaf = new Map<
-    string,
-    { row: CategoryRow | null; cents: number }
-  >()
+  const byLeaf = new Map<string, { row: CategoryRow | null; cents: number }>()
 
   for (const transaction of transactions) {
     if (transaction.type !== 'expense' && transaction.type !== 'refund') {
@@ -478,9 +460,7 @@ export const categorySpendingByParent = (
       ({
         key,
         categoryId: parent?.id ?? null,
-        label: parent
-          ? categoryDisplayName(parent)
-          : '其他',
+        label: parent ? categoryDisplayName(parent) : '其他',
         emoji: parent ? categoryIcon(parent) : '🏷️',
         color: parent ? categoryColor(parent) : '#D9D9CC',
         cents: 0,

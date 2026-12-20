@@ -42,7 +42,7 @@ export default function Stats({
           emoji: item.emoji,
           color: item.color,
           row: item.categoryId
-            ? tree.byId.get(item.categoryId) ?? null
+            ? (tree.byId.get(item.categoryId) ?? null)
             : null,
           children: item.children.map((child) => ({
             categoryId: child.categoryId,
@@ -53,17 +53,17 @@ export default function Stats({
     [transactions, tree]
   )
   // Same net definition as Home and the expense detail: expense - refund.
-  const total = useMemo(
-    () => netExpenseCents(transactions),
-    [transactions]
-  )
-  const tagStats = useMemo(
-    () => tagSpendingStats(transactions),
-    [transactions]
-  )
+  const total = useMemo(() => netExpenseCents(transactions), [transactions])
+  const tagStats = useMemo(() => tagSpendingStats(transactions), [transactions])
 
   return (
-    <div className="modal-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="分类统计">
+    <div
+      className="modal-page"
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="分类统计"
+    >
       <div className="modal-header">
         <span className="modal-title">{title}</span>
         <button className="icon-button" onClick={onClose} aria-label="关闭">
@@ -150,7 +150,8 @@ export default function Stats({
         ) : (
           <>
             <p className="muted small stats-tag-note">
-              按标签净支出（支出 − 退款，不含收入/转账）排序。一笔流水可同时带多个标签，
+              按标签净支出（支出 −
+              退款，不含收入/转账）排序。一笔流水可同时带多个标签，
               各标签金额可能重叠，标签合计可能大于当月总支出。
             </p>
             <section className="panel tag-stats-list" aria-label="标签统计">

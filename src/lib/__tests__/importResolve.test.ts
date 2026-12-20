@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  buildCategoryTree,
-  resolveImportCategory
-} from '../categoryTree'
+import { buildCategoryTree, resolveImportCategory } from '../categoryTree'
 import {
   legacyRows,
   makeCategory,
@@ -135,9 +132,7 @@ describe('import category name resolution', () => {
     for (const key of ['__proto__', 'constructor', 'toString']) {
       const resolution = resolveImportCategory(key, 'expense', tree)
       expect(resolution.fallback, key).toBe(true)
-      expect(resolution.category?.id, key).toBe(
-        templateLeafId('other-expense')
-      )
+      expect(resolution.category?.id, key).toBe(templateLeafId('other-expense'))
     }
   })
 })

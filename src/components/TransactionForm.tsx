@@ -26,12 +26,7 @@ import {
   selectableGroups,
   selectableLeaves
 } from '../lib/categoryTree'
-import {
-  prunePins,
-  readPins,
-  togglePin,
-  writePins
-} from '../lib/categoryPins'
+import { prunePins, readPins, togglePin, writePins } from '../lib/categoryPins'
 import {
   centsFromInput,
   isoDate,
@@ -88,9 +83,7 @@ export default function TransactionForm({
   )
   const [note, setNote] = useState(initial?.note ?? '')
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>(() =>
-    initial?.type === 'income'
-      ? []
-      : (initial?.tags ?? []).map((tag) => tag.id)
+    initial?.type === 'income' ? [] : (initial?.tags ?? []).map((tag) => tag.id)
   )
   const [dateValue, setDateValue] = useState(
     isoDate(initial?.occurredOn ?? todayLocal())
@@ -123,9 +116,9 @@ export default function TransactionForm({
   const currentIsLegacy = current ? isLegacyLeaf(tree, current) : false
   const keepLegacy = Boolean(
     current &&
-      currentIsLegacy &&
-      originalCategoryId === current.id &&
-      current.kind === kind
+    currentIsLegacy &&
+    originalCategoryId === current.id &&
+    current.kind === kind
   )
   const pickerTags = useMemo(() => selectableTags(tags), [tags])
   const selectedTags = useMemo(() => {
@@ -153,9 +146,7 @@ export default function TransactionForm({
   }
 
   const removeTag = (tagId: string) => {
-    setSelectedTagIds((currentIds) =>
-      currentIds.filter((id) => id !== tagId)
-    )
+    setSelectedTagIds((currentIds) => currentIds.filter((id) => id !== tagId))
   }
 
   const pinnedLeaves = useMemo(
@@ -202,9 +193,9 @@ export default function TransactionForm({
     const row = tree.byId.get(categoryId)
     const preserveLegacy = Boolean(
       row &&
-        row.kind === nextKind &&
-        originalCategoryId === row.id &&
-        isLegacyLeaf(tree, row)
+      row.kind === nextKind &&
+      originalCategoryId === row.id &&
+      isLegacyLeaf(tree, row)
     )
     if (
       !row ||
@@ -290,7 +281,13 @@ export default function TransactionForm({
   }
 
   return (
-    <div className="modal-page edit-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="记一笔 / 编辑流水">
+    <div
+      className="modal-page edit-page"
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="记一笔 / 编辑流水"
+    >
       <div className="modal-header">
         <button className="text-button" onClick={onClose}>
           取消
@@ -329,73 +326,75 @@ export default function TransactionForm({
           )}
 
           {type !== 'income' && (
-          <section className="picker-section tag-picker-section">
-            <span className="picker-heading">
-              标签（已选 {selectedTagIds.length}/{MAX_TAGS_PER_TRANSACTION}）
-            </span>
-            {selectedTags.length > 0 ? (
-              <div className="tag-selected-list">
-                {selectedTags.map((tag) => (
-                  <span
-                    key={tag.id}
-                    className={`tag-select-chip ${
-                      tag.archived_at ? 'archived' : ''
-                    }`}
-                    style={{ background: tagColor(tag) }}
-                  >
-                    <span aria-hidden="true">{tagEmoji(tag)}</span>
-                    <span className="tag-chip-name">
-                      {tag.name}
-                      {tag.archived_at ? '（已归档）' : ''}
-                    </span>
-                    <button
-                      type="button"
-                      className="tag-remove-button"
-                      aria-label={`移除标签 ${tag.name}`}
-                      onClick={() => removeTag(tag.id)}
-                      disabled={busy}
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <p className="muted small">未选择标签</p>
-            )}
-
-            {pickerTags.length > 0 ? (
-              <div className="tag-picker-grid">
-                {pickerTags.map((tag) => {
-                  const selected = selectedTagIds.includes(tag.id)
-                  const disabled = busy || (!selected && tagsAtLimit)
-                  return (
-                    <button
+            <section className="picker-section tag-picker-section">
+              <span className="picker-heading">
+                标签（已选 {selectedTagIds.length}/{MAX_TAGS_PER_TRANSACTION}）
+              </span>
+              {selectedTags.length > 0 ? (
+                <div className="tag-selected-list">
+                  {selectedTags.map((tag) => (
+                    <span
                       key={tag.id}
-                      type="button"
-                      className={`tag-option ${selected ? 'selected' : ''}`}
-                      aria-pressed={selected}
-                      disabled={disabled}
-                      onClick={() => toggleTag(tag.id)}
-                      style={selected ? { background: tagColor(tag) } : undefined}
+                      className={`tag-select-chip ${
+                        tag.archived_at ? 'archived' : ''
+                      }`}
+                      style={{ background: tagColor(tag) }}
                     >
                       <span aria-hidden="true">{tagEmoji(tag)}</span>
-                      <span className="tag-chip-name">{tag.name}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            ) : (
-              <p className="muted small">
-                还没有可用标签，请让所有者/管理员在「标签管理」中添加。
+                      <span className="tag-chip-name">
+                        {tag.name}
+                        {tag.archived_at ? '（已归档）' : ''}
+                      </span>
+                      <button
+                        type="button"
+                        className="tag-remove-button"
+                        aria-label={`移除标签 ${tag.name}`}
+                        onClick={() => removeTag(tag.id)}
+                        disabled={busy}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted small">未选择标签</p>
+              )}
+
+              {pickerTags.length > 0 ? (
+                <div className="tag-picker-grid">
+                  {pickerTags.map((tag) => {
+                    const selected = selectedTagIds.includes(tag.id)
+                    const disabled = busy || (!selected && tagsAtLimit)
+                    return (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        className={`tag-option ${selected ? 'selected' : ''}`}
+                        aria-pressed={selected}
+                        disabled={disabled}
+                        onClick={() => toggleTag(tag.id)}
+                        style={
+                          selected ? { background: tagColor(tag) } : undefined
+                        }
+                      >
+                        <span aria-hidden="true">{tagEmoji(tag)}</span>
+                        <span className="tag-chip-name">{tag.name}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : (
+                <p className="muted small">
+                  还没有可用标签，请让所有者/管理员在「标签管理」中添加。
+                </p>
+              )}
+              <p className="muted small tag-limit-hint">
+                {tagsAtLimit
+                  ? `已选 ${selectedTagIds.length}/${MAX_TAGS_PER_TRANSACTION} 个标签，已达到上限`
+                  : `最多选择 ${MAX_TAGS_PER_TRANSACTION} 个标签；归档标签保留在已选列表中但不能新选`}
               </p>
-            )}
-            <p className="muted small tag-limit-hint">
-              {tagsAtLimit
-                ? `已选 ${selectedTagIds.length}/${MAX_TAGS_PER_TRANSACTION} 个标签，已达到上限`
-                : `最多选择 ${MAX_TAGS_PER_TRANSACTION} 个标签；归档标签保留在已选列表中但不能新选`}
-            </p>
-          </section>
+            </section>
           )}
 
           {pinnedLeaves.length > 0 && (
@@ -590,9 +589,7 @@ function CategoryTile({
       }}
     >
       <CategoryGlyph row={row} large />
-      <span className="category-tile-name">
-        {categoryDisplayName(row)}
-      </span>
+      <span className="category-tile-name">{categoryDisplayName(row)}</span>
       <button
         type="button"
         className={`pin-button ${pinned ? 'pinned' : ''}`}

@@ -2,10 +2,7 @@ import { useDialogA11y } from '../lib/useDialogA11y'
 import { useEffect, useMemo, useRef, useState, type TouchEvent } from 'react'
 import CategoryGlyph from './CategoryGlyph'
 import { displayName, emojiFor } from '../lib/categories'
-import {
-  buildCategoryTree,
-  categoryPath
-} from '../lib/categoryTree'
+import { buildCategoryTree, categoryPath } from '../lib/categoryTree'
 import type { TransactionRecord } from '../lib/budget'
 import type { MonthData } from '../lib/data'
 import { netExpenseCents, sumByType } from '../lib/aggregate'
@@ -164,7 +161,12 @@ export default function MonthTransactions({
         <span className="modal-title">
           {isExpense ? '支出明细' : '收入明细'}
         </span>
-        <button type="button" className="icon-button" onClick={onClose} aria-label="关闭">
+        <button
+          type="button"
+          className="icon-button"
+          onClick={onClose}
+          aria-label="关闭"
+        >
           <CloseIcon />
         </button>
       </div>
@@ -194,7 +196,11 @@ export default function MonthTransactions({
         {error && (
           <div className="alert error tx-detail-error" role="alert">
             <span>{error}</span>
-            <button type="button" className="text-button accent" onClick={onRetry}>
+            <button
+              type="button"
+              className="text-button accent"
+              onClick={onRetry}
+            >
               重试
             </button>
           </div>
@@ -274,8 +280,7 @@ export default function MonthTransactions({
                 {filterActive && (
                   <p className="tag-filter-summary" role="status">
                     筛选结果：{filteredItems.length} 笔 ·{' '}
-                    {isExpense ? '净支出' : '收入'}合计{' '}
-                    {moneyWithSign(total)}
+                    {isExpense ? '净支出' : '收入'}合计 {moneyWithSign(total)}
                   </p>
                 )}
               </section>
@@ -319,7 +324,7 @@ export default function MonthTransactions({
                           const positive =
                             !isExpense || transaction.type === 'refund'
                           const row = transaction.categoryId
-                            ? tree.byId.get(transaction.categoryId) ?? null
+                            ? (tree.byId.get(transaction.categoryId) ?? null)
                             : null
                           const content = (
                             <>
@@ -338,9 +343,7 @@ export default function MonthTransactions({
                                       : displayName(transaction.category))}
                                 </span>
                                 <span className="muted small">
-                                  {transactionTimeLabel(
-                                    transaction.occurredAt
-                                  )}
+                                  {transactionTimeLabel(transaction.occurredAt)}
                                   {recorder ? ` · ${recorder}` : ''}
                                 </span>
                                 {isExpense && (

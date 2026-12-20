@@ -134,13 +134,17 @@ const requireData = <T>(data: T | null, error: unknown): T => {
   return data
 }
 
-export const settingsFromHousehold = (household: Household): BudgetCycleSettings => ({
+export const settingsFromHousehold = (
+  household: Household
+): BudgetCycleSettings => ({
   monthlyStartDay: household.cycle_start_day ?? 1,
   annualStartMonth: household.annual_start_month ?? 1,
   annualStartDay: household.annual_start_day ?? 1
 })
 
-export const loadCategories = async (householdId: string): Promise<CategoryRow[]> => {
+export const loadCategories = async (
+  householdId: string
+): Promise<CategoryRow[]> => {
   const { data, error } = await supabase
     .from('categories')
     .select(
@@ -336,9 +340,11 @@ const categoryUpdate = (input: Partial<CategoryMutation>) => {
 }
 
 const newCategoryName = () =>
-  `__custom.${typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(16).slice(2)}`}`
+  `__custom.${
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`
+  }`
 
 export const createCategory = async (
   householdId: string,
@@ -461,9 +467,10 @@ interface HouseholdBootstrapResult {
   categories: CategoryRow[]
 }
 
-let householdRequest:
-  | { userId: string; promise: Promise<HouseholdBootstrapResult> }
-  | null = null
+let householdRequest: {
+  userId: string
+  promise: Promise<HouseholdBootstrapResult>
+} | null = null
 
 export const ensureHousehold = async (
   userId: string
@@ -502,7 +509,11 @@ const ensureHouseholdInner = async (
 
     const household = requireData(created as Household | null, createError)
     await seedDefaultCategories(household.id)
-    await seedDefaultPlans(household.id, userId, settingsFromHousehold(household))
+    await seedDefaultPlans(
+      household.id,
+      userId,
+      settingsFromHousehold(household)
+    )
     memberships = [{ household, role: 'owner' }]
   }
 
@@ -560,10 +571,9 @@ export const updateProfileName = async (
   userId: string,
   displayName: string
 ): Promise<void> => {
-  const { error } = await supabase.from('profiles').upsert(
-    { id: userId, display_name: displayName },
-    { onConflict: 'id' }
-  )
+  const { error } = await supabase
+    .from('profiles')
+    .upsert({ id: userId, display_name: displayName }, { onConflict: 'id' })
   if (error) throw new Error(errorMessage(error))
 }
 
@@ -676,9 +686,7 @@ export const createHouseholdInvite = async (
   return { token: row.token, expiresAt: row.expires_at }
 }
 
-export const acceptHouseholdInvite = async (
-  token: string
-): Promise<string> => {
+export const acceptHouseholdInvite = async (token: string): Promise<string> => {
   const { data, error } = await supabase.rpc('accept_household_invite', {
     invite_token: token
   })
@@ -716,7 +724,9 @@ export const loadPlans = async (
   return ((data ?? []) as any[]).map((row) => ({
     id: row.id,
     scope: APP_SCOPE[row.scope] ?? 'monthlyTotal',
-    category: row.category_id ? categoryNames.get(row.category_id) ?? null : null,
+    category: row.category_id
+      ? (categoryNames.get(row.category_id) ?? null)
+      : null,
     categoryId: row.category_id ?? null,
     amountCents: row.amount_cents,
     effectiveFrom: parseLocalDate(row.effective_from),
@@ -743,7 +753,7 @@ const ensurePeriod = async (
     .select('id')
     .single()
 
-  return (requireData(data as { id: string } | null, error)).id
+  return requireData(data as { id: string } | null, error).id
 }
 
 const loadSnapshot = async (
@@ -756,7 +766,9 @@ const loadSnapshot = async (
   userId: string
 ): Promise<BudgetPeriodSnapshot | null> => {
   const period =
-    kind === 'monthly' ? monthlyPeriod(anchor, settings) : annualPeriod(anchor, settings)
+    kind === 'monthly'
+      ? monthlyPeriod(anchor, settings)
+      : annualPeriod(anchor, settings)
 
   const { data: periodRow, error: periodError } = await supabase
     .from('budget_periods')
@@ -769,7 +781,7 @@ const loadSnapshot = async (
   if (periodError) throw new Error(errorMessage(periodError))
 
   let periodId = (periodRow as any)?.id as string | undefined
-  let rows: any[] = []
+  let rows: any[]
 
   if (periodId) {
     const { data: instances, error } = await supabase
@@ -814,7 +826,9 @@ const loadSnapshot = async (
     id: row.id,
     scope: APP_SCOPE[row.scope] ?? 'monthlyTotal',
     period,
-    category: row.category_id ? categoryNames.get(row.category_id) ?? null : null,
+    category: row.category_id
+      ? (categoryNames.get(row.category_id) ?? null)
+      : null,
     categoryId: row.category_id ?? null,
     amountCents: row.amount_cents,
     sourcePlanID: row.source_plan_id
@@ -843,7 +857,9 @@ const loadTransactions = async (
   if (error) throw new Error(errorMessage(error))
 
   return ((data ?? []) as any[]).map((row) => {
-    const category = Array.isArray(row.categories) ? row.categories[0] : row.categories
+    const category = Array.isArray(row.categories)
+      ? row.categories[0]
+      : row.categories
     return {
       id: row.id,
       occurredAt: row.occurred_at,
@@ -858,7 +874,10 @@ const loadTransactions = async (
       currency: 'CNY',
       source: 'web',
       createdAt: row.created_at,
-      version: typeof row.version === 'number' ? row.version : Number(row.version ?? 1),
+      version:
+        typeof row.version === 'number'
+          ? row.version
+          : Number(row.version ?? 1),
       tags: []
     }
   })
@@ -1130,7 +1149,8 @@ export const validateCategorySelection = (
   if (!row.parent_id) throw new Error('请选择二级分类')
   const parent = categories.find((category) => category.id === row.parent_id)
   if (!parent) throw new Error('分类父级不存在')
-  if (parent.household_id !== householdId) throw new Error('分类父级属于其他家庭')
+  if (parent.household_id !== householdId)
+    throw new Error('分类父级属于其他家庭')
   if (parent.kind !== kind) throw new Error('分类父级类型不一致')
   if (parent.parent_id) throw new Error('分类最多支持两级')
   if (isLegacyInternalName(parent.name) && !options.allowLegacy) {
@@ -1147,17 +1167,10 @@ export const addTransaction = async (
   tags: TagRow[] = []
 ): Promise<void> => {
   const kind = categoryKindForType(input.type)
-  validateCategorySelection(
-    categories,
-    input.categoryId,
-    kind,
-    household.id
-  )
-  const selectedTags = validateTagIdsForTransaction(
-    tags,
-    input.tagIds ?? [],
-    { householdId: household.id }
-  )
+  validateCategorySelection(categories, input.categoryId, kind, household.id)
+  const selectedTags = validateTagIdsForTransaction(tags, input.tagIds ?? [], {
+    householdId: household.id
+  })
 
   const today = todayLocal()
   const occurredAt =
@@ -1210,11 +1223,10 @@ export const updateTransaction = async (
     const currentTagIds = ((linkRows ?? []) as any[])
       .map((row) => row.tag_id)
       .filter((value): value is string => typeof value === 'string')
-    const selectedTags = validateTagIdsForTransaction(
-      tags,
-      input.tagIds,
-      { householdId, existingTagIds: currentTagIds }
-    )
+    const selectedTags = validateTagIdsForTransaction(tags, input.tagIds, {
+      householdId,
+      existingTagIds: currentTagIds
+    })
     tagIds = selectedTags.map((tag) => tag.id)
   }
 
@@ -1462,13 +1474,15 @@ export const saveBudget = async (
     .eq('period_id', annualPeriodId)
   if (deleteAnnualError) throw new Error(errorMessage(deleteAnnualError))
 
-  const { error: annualError } = await supabase.from('budget_instances').insert({
-    period_id: annualPeriodId,
-    scope: DB_SCOPE.annualTotal,
-    amount_cents: annualTotalCents,
-    category_id: null,
-    source_plan_id: null
-  })
+  const { error: annualError } = await supabase
+    .from('budget_instances')
+    .insert({
+      period_id: annualPeriodId,
+      scope: DB_SCOPE.annualTotal,
+      amount_cents: annualTotalCents,
+      category_id: null,
+      source_plan_id: null
+    })
   if (annualError) throw new Error(errorMessage(annualError))
 
   await insertPlanRows(
@@ -1499,31 +1513,35 @@ export interface ArchiveJson {
   tags?: ArchiveTagDefinition[]
 }
 
-export const exportArchive = async (householdId: string): Promise<ArchiveJson> => {
-  const [plansResult, periodsResult, transactionsResult, categories, tags] = await Promise.all([
-    supabase
-      .from('budget_plans')
-      .select('id, scope, category_id, amount_cents, effective_from, active')
-      .eq('household_id', householdId),
-    supabase
-      .from('budget_periods')
-      .select('id, kind, start_date, end_date')
-      .eq('household_id', householdId),
-    supabase
-      .from('transactions')
-      .select(
-        'id, occurred_at, occurred_on, type, amount_cents, category_id, note, created_at'
-      )
-      .eq('household_id', householdId)
-      .is('deleted_at', null)
-      .order('occurred_on'),
-    loadCategories(householdId),
-    loadTags(householdId)
-  ])
+export const exportArchive = async (
+  householdId: string
+): Promise<ArchiveJson> => {
+  const [plansResult, periodsResult, transactionsResult, categories, tags] =
+    await Promise.all([
+      supabase
+        .from('budget_plans')
+        .select('id, scope, category_id, amount_cents, effective_from, active')
+        .eq('household_id', householdId),
+      supabase
+        .from('budget_periods')
+        .select('id, kind, start_date, end_date')
+        .eq('household_id', householdId),
+      supabase
+        .from('transactions')
+        .select(
+          'id, occurred_at, occurred_on, type, amount_cents, category_id, note, created_at'
+        )
+        .eq('household_id', householdId)
+        .is('deleted_at', null)
+        .order('occurred_on'),
+      loadCategories(householdId),
+      loadTags(householdId)
+    ])
 
   if (plansResult.error) throw new Error(errorMessage(plansResult.error))
   if (periodsResult.error) throw new Error(errorMessage(periodsResult.error))
-  if (transactionsResult.error) throw new Error(errorMessage(transactionsResult.error))
+  if (transactionsResult.error)
+    throw new Error(errorMessage(transactionsResult.error))
 
   const categoryNames = new Map(categories.map((row) => [row.id, row.name]))
   const periods = (periodsResult.data ?? []) as any[]
@@ -1548,9 +1566,10 @@ export const exportArchive = async (householdId: string): Promise<ArchiveJson> =
 
   const transactionRows = (transactionsResult.data ?? []) as any[]
   const transactionIds = transactionRows.map((row) => row.id)
-  const tagLinks = transactionIds.length > 0
-    ? await loadTransactionTagLinks(transactionIds)
-    : []
+  const tagLinks =
+    transactionIds.length > 0
+      ? await loadTransactionTagLinks(transactionIds)
+      : []
   const tagById = new Map(tags.map((tag) => [tag.id, tag]))
   const tagIdsByTransaction = new Map<string, string[]>()
   for (const link of tagLinks) {
@@ -1625,7 +1644,7 @@ export const exportArchive = async (householdId: string): Promise<ArchiveJson> =
         type: row.type,
         amountCents: row.amount_cents,
         category: row.category_id
-          ? categoryNames.get(row.category_id) ?? 'Others'
+          ? (categoryNames.get(row.category_id) ?? 'Others')
           : 'Others',
         note: row.note ?? '',
         account: 'Default',
@@ -1638,7 +1657,7 @@ export const exportArchive = async (householdId: string): Promise<ArchiveJson> =
   }
 }
 
-const chunk = <T,>(items: T[], size: number): T[][] => {
+const chunk = <T>(items: T[], size: number): T[][] => {
   const chunks: T[][] = []
   for (let index = 0; index < items.length; index += size) {
     chunks.push(items.slice(index, index + size))
@@ -1728,14 +1747,13 @@ export const importArchive = async (
   const [categoryRows, existingTags, importerRole] = await Promise.all([
     loadCategories(householdId),
     hasTagPayload ? loadTags(householdId) : Promise.resolve([] as TagRow[]),
-    hasTagPayload ? loadHouseholdRole(householdId, userId) : Promise.resolve(null)
+    hasTagPayload
+      ? loadHouseholdRole(householdId, userId)
+      : Promise.resolve(null)
   ])
   const canManageTags = importerRole === 'owner' || importerRole === 'admin'
   const tree = buildCategoryTree(categoryRows)
-  const cache = new Map<
-    string,
-    ReturnType<typeof resolveImportCategory>
-  >()
+  const cache = new Map<string, ReturnType<typeof resolveImportCategory>>()
   let fallbacks = 0
 
   const resolve = (name: string | null | undefined, kind: CategoryKind) => {
@@ -1803,24 +1821,23 @@ export const importArchive = async (
       resolution: ReturnType<typeof resolveImportCategory> | null
     }[]
   }[] = (archive.periods ?? []).map((snapshot: any) => ({
-      snapshot,
-      budgets: (snapshot.budgets ?? []).map(
-        (
-          budget: any
-        ): {
-          budget: any
-          resolution: ReturnType<typeof resolveImportCategory> | null
-        } => ({
-          budget,
-          resolution: resolveBudgetCategory(
-            budget.category,
-            budget.scope,
-            `预算分类 ${budget.id ?? ''}`.trim()
-          )
-        })
-      )
-    })
-  )
+    snapshot,
+    budgets: (snapshot.budgets ?? []).map(
+      (
+        budget: any
+      ): {
+        budget: any
+        resolution: ReturnType<typeof resolveImportCategory> | null
+      } => ({
+        budget,
+        resolution: resolveBudgetCategory(
+          budget.category,
+          budget.scope,
+          `预算分类 ${budget.id ?? ''}`.trim()
+        )
+      })
+    )
+  }))
 
   const transactionRows = transactionResolutions.map(
     ({ transaction, resolution }) => ({
@@ -1833,7 +1850,10 @@ export const importArchive = async (
       occurred_at: isoDateTime(new Date(transaction.occurredAt)),
       occurred_on: `${transaction.occurredOn.year}-${String(
         transaction.occurredOn.month
-      ).padStart(2, '0')}-${String(transaction.occurredOn.day).padStart(2, '0')}`,
+      ).padStart(
+        2,
+        '0'
+      )}-${String(transaction.occurredOn.day).padStart(2, '0')}`,
       note: transaction.note ?? '',
       visibility: 'household',
       created_at: isoDateTime(new Date(transaction.createdAt))
@@ -1946,8 +1966,7 @@ export const importArchive = async (
     for (const transaction of canonicalTransactions) {
       if (transaction.type === 'income') continue
       const transactionId = archiveTransactionId(transaction)
-      const rawNames =
-        archiveTagNamesByTransactionId.get(transactionId) ?? []
+      const rawNames = archiveTagNamesByTransactionId.get(transactionId) ?? []
       const ids: string[] = []
       const seenKeys = new Set<string>()
       for (const raw of rawNames) {

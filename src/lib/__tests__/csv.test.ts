@@ -58,13 +58,7 @@ describe('CSV refund/transfer convention', () => {
       'Dining',
       '午餐'
     ])
-    expect(rows[2]).toEqual([
-      '2026-12-02',
-      'Income',
-      '50.00',
-      'Salary',
-      '工资'
-    ])
+    expect(rows[2]).toEqual(['2026-12-02', 'Income', '50.00', 'Salary', '工资'])
     expect(rows[3]).toEqual([
       '2026-12-03',
       'Expenditure',
@@ -125,10 +119,16 @@ describe('CSV refund/transfer convention', () => {
     const second = await archiveFromCSVFiles([
       { name: 'export.csv', text: exported }
     ])
-    expect(first.transactions.map((transaction: { id: string }) => transaction.id)).toEqual(
+    expect(
+      first.transactions.map((transaction: { id: string }) => transaction.id)
+    ).toEqual(
       second.transactions.map((transaction: { id: string }) => transaction.id)
     )
-    expect(new Set(first.transactions.map((transaction: { id: string }) => transaction.id)).size).toBe(4)
+    expect(
+      new Set(
+        first.transactions.map((transaction: { id: string }) => transaction.id)
+      ).size
+    ).toBe(4)
   })
 
   it('imports variable-width legacy dates and rejects impossible ones', async () => {
@@ -136,9 +136,7 @@ describe('CSV refund/transfer convention', () => {
       'Date,Income Or Expenditure,Amount,Type,Remarks\r\n' +
       '2026-1-1,Expenditure,1.00,Dining,legacy\r\n' +
       '2026-2-30,Expenditure,2.00,Dining,invalid\r\n'
-    const archive = await archiveFromCSVFiles([
-      { name: 'legacy.csv', text }
-    ])
+    const archive = await archiveFromCSVFiles([{ name: 'legacy.csv', text }])
     expect(archive.transactions).toHaveLength(1)
     expect(archive.transactions[0]).toMatchObject({
       occurredOn: { year: 2026, month: 1, day: 1 },
@@ -154,7 +152,9 @@ describe('CSV refund/transfer convention', () => {
       '2026-1-2 09:30:45,Expenditure,3.00,Dining,valid time\r\n'
     const archive = await archiveFromCSVFiles([{ name: 'time.csv', text }])
     expect(archive.transactions).toHaveLength(3)
-    expect(archive.transactions.map((transaction: any) => transaction.occurredAt)).toEqual([
+    expect(
+      archive.transactions.map((transaction: any) => transaction.occurredAt)
+    ).toEqual([
       '2026-01-01T00:00:00Z',
       '2026-12-13T16:00:00Z',
       '2026-01-02T01:30:45Z'

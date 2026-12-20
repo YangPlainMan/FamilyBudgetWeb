@@ -48,7 +48,13 @@ export default function AccountMenu({
 }: AccountMenuProps) {
   const dialogRef = useDialogA11y(onClose)
   return (
-    <div className="modal-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="账户">
+    <div
+      className="modal-page"
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="账户"
+    >
       <div className="modal-header">
         <span className="modal-title">账户</span>
         <button className="icon-button" onClick={onClose} aria-label="关闭">

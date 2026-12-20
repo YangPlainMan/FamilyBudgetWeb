@@ -11,10 +11,7 @@ import {
   isLegacyParent,
   type CategoryTree
 } from '../lib/categoryTree'
-import {
-  COLOR_PRESETS,
-  EMOJI_PRESETS
-} from '../lib/categoryTemplate'
+import { COLOR_PRESETS, EMOJI_PRESETS } from '../lib/categoryTemplate'
 import {
   createCategory,
   loadCategories,
@@ -43,7 +40,8 @@ interface EditDraft {
 
 const sortOrderForNew = (siblings: CategoryRow[]): number =>
   siblings.reduce(
-    (max, row) => Math.max(max, Number.isFinite(row.sort_order) ? row.sort_order : 0),
+    (max, row) =>
+      Math.max(max, Number.isFinite(row.sort_order) ? row.sort_order : 0),
     -1
   ) + 1
 
@@ -118,7 +116,11 @@ export default function CategorySettings({
     await onChanged()
   }
 
-  const run = async (key: string, action: () => Promise<void>, message: string) => {
+  const run = async (
+    key: string,
+    action: () => Promise<void>,
+    message: string
+  ) => {
     setBusy(key)
     setError(null)
     setSuccess(null)
@@ -157,16 +159,15 @@ export default function CategorySettings({
       (['expense', 'income'] as CategoryKind[]).map((kind) => ({
         kind,
         parent:
-          tree.roots.find(
-            (row) => row.kind === kind && isLegacyParent(row)
-          ) ?? null,
+          tree.roots.find((row) => row.kind === kind && isLegacyParent(row)) ??
+          null,
         leaves: tree.leaves
           .filter(
             (row) =>
               row.kind === kind &&
-              tree.byId.get(row.parent_id as string)?.name.startsWith(
-                '__system.legacy.'
-              )
+              tree.byId
+                .get(row.parent_id as string)
+                ?.name.startsWith('__system.legacy.')
           )
           .sort((left, right) => left.sort_order - right.sort_order)
       })),
@@ -175,8 +176,7 @@ export default function CategorySettings({
 
   const activeParents = (kind: CategoryKind) =>
     rootsFor(kind, tree).filter(
-      (row) =>
-        !isLegacyParent(row) && !isArchivedCategory(row)
+      (row) => !isLegacyParent(row) && !isArchivedCategory(row)
     )
 
   /**
@@ -190,8 +190,7 @@ export default function CategorySettings({
   ) =>
     siblings.some(
       (row) =>
-        row.id !== exceptId &&
-        categoryDisplayName(row).trim() === name.trim()
+        row.id !== exceptId && categoryDisplayName(row).trim() === name.trim()
     )
 
   const addParent = async () => {
@@ -322,7 +321,13 @@ export default function CategorySettings({
 
   if (!canManage) {
     return (
-      <div className="modal-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="分类管理">
+      <div
+        className="modal-page"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="分类管理"
+      >
         <div className="modal-header">
           <span className="modal-title">分类管理</span>
           <button className="text-button accent" onClick={onClose}>
@@ -337,7 +342,13 @@ export default function CategorySettings({
   }
 
   return (
-    <div className="modal-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="分类管理">
+    <div
+      className="modal-page"
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="分类管理"
+    >
       <div className="modal-header">
         <button className="text-button" onClick={onClose}>
           关闭
@@ -379,6 +390,7 @@ export default function CategorySettings({
               <h2 className="section-title">新增父分类</h2>
               <div className="category-form">
                 <select
+                  aria-label="分类类型"
                   value={newKind}
                   onChange={(event) =>
                     setNewKind(event.target.value as CategoryKind)
@@ -412,6 +424,7 @@ export default function CategorySettings({
               <h2 className="section-title">新增二级分类</h2>
               <div className="category-form">
                 <select
+                  aria-label="选择父分类"
                   value={newLeafParent}
                   onChange={(event) => setNewLeafParent(event.target.value)}
                 >
@@ -501,7 +514,9 @@ export default function CategorySettings({
                           aria-expanded={expanded}
                           onClick={() => toggleExpanded(parent.id)}
                         >
-                          {expanded ? '收起二级分类' : `展开 ${leaves.length} 个二级分类`}
+                          {expanded
+                            ? '收起二级分类'
+                            : `展开 ${leaves.length} 个二级分类`}
                         </button>
                       )}
                       {expanded && (
@@ -539,7 +554,9 @@ export default function CategorySettings({
                             </div>
                           ))}
                           {leaves.length === 0 && (
-                            <p className="muted small">这个父分类还没有二级分类。</p>
+                            <p className="muted small">
+                              这个父分类还没有二级分类。
+                            </p>
                           )}
                         </div>
                       )}

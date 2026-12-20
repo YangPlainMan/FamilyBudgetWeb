@@ -381,13 +381,11 @@ export default function App() {
         monthlyPeriod(todayLocal(), cachedSettings).start
       )
       const cachedPeriodStart = cached.month
-        ? cached.month.periodStart ??
+        ? (cached.month.periodStart ??
           isoDate(
-            monthlyPeriod(
-              parseLocalDate(cached.month.anchor),
-              cachedSettings
-            ).start
-          )
+            monthlyPeriod(parseLocalDate(cached.month.anchor), cachedSettings)
+              .start
+          ))
         : null
       if (
         cached.month &&
@@ -691,7 +689,13 @@ export default function App() {
       window.clearTimeout(timer)
       void supabase.removeChannel(channel)
     }
-  }, [household?.id, refresh, refreshMembers, refreshHousehold, loadDetailMonth])
+  }, [
+    household?.id,
+    refresh,
+    refreshMembers,
+    refreshHousehold,
+    loadDetailMonth
+  ])
 
   // Opening an invite link joins after login and switches to that household.
   useEffect(() => {
@@ -764,9 +768,9 @@ export default function App() {
     // without another request.
     const reuse = Boolean(
       data &&
-        dataHouseholdRef.current === household?.id &&
-        loadedStart &&
-        sameDate(loadedStart, anchor)
+      dataHouseholdRef.current === household?.id &&
+      loadedStart &&
+      sameDate(loadedStart, anchor)
     )
     detailAnchorRef.current = anchor
     detailSeq.current += 1
@@ -800,10 +804,7 @@ export default function App() {
     const anchor = detailAnchorRef.current
     if (!anchor) return
     if (compareDates(anchor, currentPeriod.start) >= 0) return
-    const next = nextMonthlyPeriod(
-      monthlyPeriod(anchor, settings),
-      settings
-    )
+    const next = nextMonthlyPeriod(monthlyPeriod(anchor, settings), settings)
     if (compareDates(next.start, currentPeriod.start) <= 0) {
       void loadDetailMonth(next.start)
     }
@@ -929,7 +930,12 @@ export default function App() {
       setData(next)
       dataHouseholdRef.current = result.household.id
       if (session?.user) {
-        writeMonthCache(session.user.id, result.household.id, todayLocal(), next)
+        writeMonthCache(
+          session.user.id,
+          result.household.id,
+          todayLocal(),
+          next
+        )
       }
     } finally {
       if (seq === homeSeq.current) setLoading(false)

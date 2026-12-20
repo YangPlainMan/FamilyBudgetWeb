@@ -7,10 +7,7 @@ import {
   type Household,
   type ImportResult
 } from '../lib/data'
-import {
-  archiveFromCSVFiles,
-  transactionsToExternalCsv
-} from '../lib/csv'
+import { archiveFromCSVFiles, transactionsToExternalCsv } from '../lib/csv'
 import { DownloadIcon, UploadIcon } from './Icons'
 
 interface DataPageProps {
@@ -32,7 +29,8 @@ const tagImportSummary = (result: ImportResult): string => {
   const parts: string[] = []
   if (result.tagsCreated > 0) parts.push(`新建 ${result.tagsCreated} 个`)
   if (result.tagsResolved > 0) parts.push(`匹配 ${result.tagsResolved} 个`)
-  if (result.tagsSkipped > 0) parts.push(`跳过 ${result.tagsSkipped} 个未知/无效标签`)
+  if (result.tagsSkipped > 0)
+    parts.push(`跳过 ${result.tagsSkipped} 个未知/无效标签`)
   return parts.length > 0 ? ` 标签：${parts.join('，')}。` : ''
 }
 
@@ -108,7 +106,10 @@ export default function DataPage({
     setMessage(null)
     try {
       const documents = await Promise.all(
-        files.map(async (file) => ({ name: file.name, text: await file.text() }))
+        files.map(async (file) => ({
+          name: file.name,
+          text: await file.text()
+        }))
       )
       const archive = await archiveFromCSVFiles(documents)
       const result = await importArchive(household.id, userId, archive)
@@ -153,7 +154,13 @@ export default function DataPage({
   }
 
   return (
-    <div className="modal-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="导入 / 导出数据">
+    <div
+      className="modal-page"
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="导入 / 导出数据"
+    >
       <div className="modal-header">
         <span className="modal-title">导入 / 导出数据</span>
         <button className="text-button accent" onClick={onClose}>
@@ -205,12 +212,11 @@ export default function DataPage({
             导出流水 CSV（通用格式）
           </button>
           <p className="muted small">
-            导出当前家庭全部流水，表头为
-            Date / Income Or Expenditure / Amount / Type / Remarks；
-            有标签时增加可选的 Tags 列（分号分隔标签名），
-            与外部账单导入格式一致；UTF-8 BOM 保证 Excel 打开中文不乱码。
-            支出 / 收入为正数；退款输出为 Expenditure 负数；
-            转账输出为 Transfer，不计入支出或收入。
+            导出当前家庭全部流水，表头为 Date / Income Or Expenditure / Amount /
+            Type / Remarks； 有标签时增加可选的 Tags 列（分号分隔标签名），
+            与外部账单导入格式一致；UTF-8 BOM 保证 Excel 打开中文不乱码。 支出 /
+            收入为正数；退款输出为 Expenditure 负数； 转账输出为
+            Transfer，不计入支出或收入。
           </p>
         </section>
 
@@ -236,9 +242,9 @@ export default function DataPage({
             }}
           />
           <p className="muted small">
-            外部账单表头：Date / Income Or Expenditure / Amount / Type / Remarks；
-            可包含可选的 Tags 列（分号分隔标签名）。
-            本 App 备份支持流水、预算计划、预算周期、账户四类 CSV，可一次多选。
+            外部账单表头：Date / Income Or Expenditure / Amount / Type /
+            Remarks； 可包含可选的 Tags 列（分号分隔标签名）。 本 App
+            备份支持流水、预算计划、预算周期、账户四类 CSV，可一次多选。
             导入是合并模式，外部账单会按文件内容生成稳定 ID 去重；
             未知标签仅所有者/管理员可自动创建，普通成员会跳过并提示数量。
           </p>

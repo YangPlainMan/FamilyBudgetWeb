@@ -51,10 +51,7 @@ describe('0011 transaction tags migration guards', () => {
   })
 
   it('preflight checks the documented 0009/0010 category columns and RPC', () => {
-    const preflight = sliceBetween(
-      '-- 1. Preflight:',
-      '-- 2. Tables'
-    )
+    const preflight = sliceBetween('-- 1. Preflight:', '-- 2. Tables')
     for (const column of [
       'parent_id',
       'display_name',
@@ -79,7 +76,9 @@ describe('0011 transaction tags migration guards', () => {
     expect(sql).not.toMatch(/\bdrop\s+table\b/i)
     expect(sql).not.toMatch(/\btruncate\b/i)
     expect(sql).not.toMatch(/disable\s+row\s+level\s+security/i)
-    expect(sql).not.toMatch(/\b(insert\s+into|update|delete\s+from)\s+public\.(transactions|budget_plans|budget_instances|budget_periods)\b/i)
+    expect(sql).not.toMatch(
+      /\b(insert\s+into|update|delete\s+from)\s+public\.(transactions|budget_plans|budget_instances|budget_periods)\b/i
+    )
     expect(sql).toContain('tags_household_name_ci_idx')
     expect(sql).toContain('transaction_tags_guard')
   })
