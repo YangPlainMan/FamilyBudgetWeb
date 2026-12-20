@@ -151,14 +151,21 @@ test.describe('FamilyBudgetWeb 关键路径', () => {
       categoryDialog.locator('.category-manage-name', { hasText: '测试子类' })
     ).toBeVisible()
     await categoryDialog.getByRole('button', { name: '关闭' }).click()
+    // 关闭子页面后回到上一页（账户菜单）
+    await expect(page.getByRole('dialog', { name: '账户' })).toBeVisible()
 
-    await openAccountItem(page, '标签管理')
+    await page.getByRole('button', { name: '标签管理' }).click()
     const tagDialog = page.getByRole('dialog', { name: '标签管理' })
     await expect(tagDialog).toBeVisible()
     await tagDialog.getByLabel('新标签名称').fill('旅行')
     await tagDialog.getByRole('button', { name: '添加标签' }).click()
     await expect(tagDialog.getByText('旅行').first()).toBeVisible()
     await tagDialog.getByRole('button', { name: '关闭' }).click()
+    await expect(page.getByRole('dialog', { name: '账户' })).toBeVisible()
+    await page
+      .getByRole('dialog', { name: '账户' })
+      .getByRole('button', { name: '关闭' })
+      .click()
 
     // 新增的分类与标签在记一笔表单中可用
     await page.locator('button[aria-label="记一笔"]').click()
@@ -318,6 +325,10 @@ test.describe('FamilyBudgetWeb 关键路径', () => {
     await expect(dialog.getByText('已新增周期规则')).toBeVisible()
     await expect(dialog.getByText('房租').first()).toBeVisible()
     await dialog.getByRole('button', { name: '关闭' }).click()
+    // 回到账户菜单后再关闭，返回首页
+    const accountDialog = page.getByRole('dialog', { name: '账户' })
+    await expect(accountDialog).toBeVisible()
+    await accountDialog.getByRole('button', { name: '关闭' }).click()
 
     const pendingCard = page.getByLabel('待确认的周期记账')
     await expect(pendingCard).toBeVisible()

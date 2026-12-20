@@ -105,8 +105,9 @@ const CategorySettings = lazy(() => import('./components/CategorySettings'))
 const TagSettings = lazy(() => import('./components/TagSettings'))
 const RecurringPage = lazy(() => import('./components/RecurringPage'))
 
-type Screen =
-  | 'home'
+type ScreenEntry =
+  | 'account'
+  | 'family'
   | 'stats'
   | 'budget'
   | 'data'
@@ -114,6 +115,7 @@ type Screen =
   | 'tags'
   | 'recurring'
   | 'reminders'
+type Screen = 'home' | ScreenEntry
 type DetailType = 'expense' | 'income'
 
 interface DetailState {
@@ -180,10 +182,18 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const [screen, setScreen] = useState<Screen>('home')
+  const [navStack, setNavStack] = useState<ScreenEntry[]>([])
+  const currentScreen: Screen = navStack[navStack.length - 1] ?? 'home'
+  const pushScreen = useCallback((entry: ScreenEntry) => {
+    setNavStack((stack) =>
+      stack[stack.length - 1] === entry ? stack : [...stack, entry]
+    )
+  }, [])
+  const popScreen = useCallback(
+    () => setNavStack((stack) => stack.slice(0, -1)),
+    []
+  )
   const [showAdd, setShowAdd] = useState(false)
-  const [showAccount, setShowAccount] = useState(false)
-  const [showFamily, setShowFamily] = useState(false)
   const [editing, setEditing] = useState<TransactionRecord | null>(null)
   const [categoryDetail, setCategoryDetail] = useState<Budget | null>(null)
   const [detail, setDetail] = useState<DetailState | null>(null)
@@ -434,7 +444,7 @@ export default function App() {
       intendedPeriod.current = null
       setData(null)
       dataHouseholdRef.current = null
-      setShowFamily(false)
+      setNavStack([])
       return
     }
 
@@ -1323,7 +1333,7 @@ export default function App() {
       setError('只有所有者/管理员可以修改家庭预算')
       return
     }
-    setScreen('budget')
+    pushScreen('budget')
   }
 
   const handleBudgetSaved = async () => {
@@ -1331,7 +1341,7 @@ export default function App() {
     const result = await ensureHousehold(session.user.id)
     applyHousehold(result)
     const seq = ++homeSeq.current
-    setScreen('home')
+    popScreen()
     setLoading(true)
     try {
       const next = await loadMonth(result.household, todayLocal(), {
@@ -1438,9 +1448,7 @@ export default function App() {
     clearSessionLocalState(false)
     signedOutCleanup.current = true
     await supabase.auth.signOut()
-    setScreen('home')
-    setShowAccount(false)
-    setShowFamily(false)
+    setNavStack([])
     setShowAdd(false)
     setCategoryDetail(null)
     detailSeq.current += 1
@@ -1562,16 +1570,16 @@ export default function App() {
         onNext={goNext}
         onAdd={() => setShowAdd(true)}
         onOpenBudget={openBudget}
-        onOpenStats={() => setScreen('stats')}
+        onOpenStats={() => pushScreen('stats')}
         onOpenDetail={openDetail}
-        onOpenAccount={() => setShowAccount(true)}
+        onOpenAccount={() => pushScreen('account')}
         pendingRecurring={pendingRecurring}
         recurringBusyKey={recurringBusyKey}
         onConfirmRecurring={(item) => void handleConfirmRecurring(item)}
         onSkipRecurring={(item) => void handleSkipRecurring(item)}
       />
 
-      {screen === 'stats' && (
+      {currentScreen === 'stats' && (
         <Suspense fallback={pageFallback}>
           <Stats
             transactions={data.transactions}
@@ -1581,73 +1589,70 @@ export default function App() {
                 ? '本月分类统计'
                 : `${monthTitle(viewPeriod.start)}分类统计`
             }
-            onClose={() => setScreen('home')}
+            onClose={popScreen}
           />
         </Suspense>
       )}
 
-      {screen === 'budget' && (
+      {currentScreen === 'budget' && (
         <Suspense fallback={pageFallback}>
           <BudgetSettings
             household={household}
             userId={session.user.id}
             categories={categories}
-            onClose={() => setScreen('home')}
+            onClose={popScreen}
             onSaved={handleBudgetSaved}
           />
         </Suspense>
       )}
 
-      {screen === 'data' && (
+      {currentScreen === 'data' && (
         <Suspense fallback={pageFallback}>
           <DataPage
             household={household}
             userId={session.user.id}
-            onClose={() => setScreen('home')}
+            onClose={popScreen}
             onImported={handleImported}
           />
         </Suspense>
       )}
 
-      {screen === 'categories' && (
+      {currentScreen === 'categories' && (
         <Suspense fallback={pageFallback}>
           <CategorySettings
             household={household}
             role={role}
             categories={categories}
-            onClose={() => setScreen('home')}
+            onClose={popScreen}
             onChanged={handleCategoriesChanged}
           />
         </Suspense>
       )}
 
-      {screen === 'tags' && (
+      {currentScreen === 'tags' && (
         <Suspense fallback={pageFallback}>
           <TagSettings
             household={household}
             userId={session.user.id}
             role={role}
             tags={data.tags ?? []}
-            onClose={() => setScreen('home')}
+            onClose={popScreen}
             onChanged={handleTagsChanged}
           />
         </Suspense>
       )}
 
-      {screen === 'reminders' && (
-        <ReminderSettings
-          household={household}
-          onClose={() => setScreen('home')}
-        />
+      {currentScreen === 'reminders' && (
+        <ReminderSettings household={household} onClose={popScreen} />
       )}
 
-      {screen === 'recurring' && (
+      {currentScreen === 'recurring' && (
         <Suspense fallback={pageFallback}>
           <RecurringPage
             household={household}
             categories={categories}
             onClose={() => {
-              setScreen('home')
+              popScreen()
               void refresh(selectedRef.current)
             }}
             onChanged={handleRecurringChanged}
@@ -1714,7 +1719,7 @@ export default function App() {
         />
       )}
 
-      {showAccount && (
+      {currentScreen === 'account' && (
         <AccountMenu
           email={email}
           userId={session.user.id}
@@ -1724,50 +1729,33 @@ export default function App() {
           householdName={household.name}
           role={roleText(role)}
           canManage={isAdmin}
-          onClose={() => setShowAccount(false)}
-          onOpenFamily={() => {
-            setShowAccount(false)
-            setShowFamily(true)
-          }}
-          onOpenBudget={() => {
-            setShowAccount(false)
-            openBudget()
-          }}
-          onOpenData={() => {
-            setShowAccount(false)
-            setScreen('data')
-          }}
+          onClose={popScreen}
+          onOpenFamily={() => pushScreen('family')}
+          onOpenBudget={openBudget}
+          onOpenData={() => pushScreen('data')}
           onOpenCategories={() => {
-            setShowAccount(false)
             if (!isAdmin) {
               setError('只有所有者/管理员可以管理分类')
               return
             }
-            setScreen('categories')
+            pushScreen('categories')
           }}
           onOpenTags={() => {
-            setShowAccount(false)
             if (!isAdmin) {
               setError('只有所有者/管理员可以管理标签')
               return
             }
-            setScreen('tags')
+            pushScreen('tags')
           }}
-          onOpenRecurring={() => {
-            setShowAccount(false)
-            setScreen('recurring')
-          }}
-          onOpenReminders={() => {
-            setShowAccount(false)
-            setScreen('reminders')
-          }}
+          onOpenRecurring={() => pushScreen('recurring')}
+          onOpenReminders={() => pushScreen('reminders')}
           onCheckUpdate={checkForUpdates}
           onForceRefresh={forceRefresh}
           onSignOut={signOut}
         />
       )}
 
-      {showFamily && (
+      {currentScreen === 'family' && (
         <Suspense fallback={pageFallback}>
           <FamilyPage
             household={household}
@@ -1776,7 +1764,7 @@ export default function App() {
             members={members}
             currentUserId={session.user.id}
             displayName={accountName}
-            onClose={() => setShowFamily(false)}
+            onClose={popScreen}
             onSwitchHousehold={switchHousehold}
             onJoined={handleJoined}
             onRefreshMembers={refreshMembers}
