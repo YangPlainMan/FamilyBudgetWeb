@@ -40,3 +40,27 @@ export const hasRecentPasswordResetPending = (): boolean => {
     return false
   }
 }
+
+export interface ImplicitRecoveryTokens {
+  accessToken: string
+  refreshToken: string
+}
+
+/**
+ * Reads the implicit recovery callback tokens from the URL hash:
+ *   #access_token=...&refresh_token=...&type=recovery
+ *
+ * Our main Supabase client uses PKCE and auth-js rejects implicit callbacks
+ * on a PKCE client ("Not a valid PKCE flow url"), so the App consumes these
+ * tokens manually with supabase.auth.setSession().
+ */
+export const implicitRecoveryTokensFromLocation =
+  (): ImplicitRecoveryTokens | null => {
+    if (typeof window === 'undefined' || !window.location.hash) return null
+    const params = new URLSearchParams(window.location.hash.slice(1))
+    if (params.get('type') !== 'recovery') return null
+    const accessToken = params.get('access_token')
+    const refreshToken = params.get('refresh_token')
+    if (!accessToken || !refreshToken) return null
+    return { accessToken, refreshToken }
+  }

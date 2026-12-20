@@ -7,13 +7,21 @@ import {
 
 type Mode = 'signin' | 'signup' | 'forgot'
 
-export default function Login() {
+interface LoginProps {
+  initialError?: string | null
+}
+
+export default function Login({ initialError }: LoginProps) {
   const [mode, setMode] = useState<Mode>('signin')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(initialError ?? null)
+
+  useEffect(() => {
+    if (initialError) setError(initialError)
+  }, [initialError])
 
   useEffect(() => {
     const rawHash = window.location.hash.startsWith('#')

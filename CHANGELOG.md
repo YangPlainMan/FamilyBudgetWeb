@@ -2,6 +2,41 @@
 
 > 每次更新都记录：**问题 / 原因 / 处理 / 验证 / 提交**，方便在 GitHub 上直接看懂改动逻辑。
 
+## 2026-12-20 · 找回密码链接回到登录页修复（手动消费 implicit 恢复 hash）
+
+### 问题
+
+- 邮件链接点击后跳到 `/#access_token=...&type=recovery`，但页面仍停在登录页；
+- 线上 Playwright 复现确认 hash 未被消费、未出现「设置新密码」。
+
+### 原因
+
+- 主 Supabase 客户端是 `flowType: 'pkce'`；auth-js 在 `_getSessionFromURL` 中
+  明确拒绝 PKCE 客户端处理 implicit 回调（`Not a valid PKCE flow url`），
+  所以恢复 hash 被忽略。
+
+### 处理
+
+- `authRecovery.ts` 新增 `implicitRecoveryTokensFromLocation()`：读取 hash 中的
+  `access_token`/`refresh_token`；
+- `App.tsx` 启动时若检测到恢复 hash，立即清理地址栏并用
+  `supabase.auth.setSession()` 建立会话，再显示「设置新密码」页面；
+- 失效链接会回到登录页并显示「重置链接无效或已过期，请重新发送重置密码邮件。」；
+- 补充 E2E mock 的 `setSession`，保留跨设备恢复用例。
+
+### 验证
+
+```text
+npm run lint         -> 0 errors
+npm run check        -> 18 files / 114 tests passed
+npm run test:e2e     -> 8 passed（本地 Chrome）
+npm run build        -> 成功
+```
+
+### 提交
+
+- 见下方提交。
+
 ## 2026-12-20 · 找回密码修复（PKCE 回调识别 + 跨设备重置）
 
 ### 问题

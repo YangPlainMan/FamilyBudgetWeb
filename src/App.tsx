@@ -13,7 +13,8 @@ import { supabase } from './lib/supabase'
 import { clearUserPins } from './lib/categoryPins'
 import {
   clearPasswordResetPending,
-  hasRecentPasswordResetPending
+  hasRecentPasswordResetPending,
+  implicitRecoveryTokensFromLocation
 } from './lib/authRecovery'
 import Login from './components/Login'
 import Home from './components/Home'
@@ -157,6 +158,7 @@ export default function App() {
   const [categoryDetail, setCategoryDetail] = useState<Budget | null>(null)
   const [detail, setDetail] = useState<DetailState | null>(null)
   const [recovery, setRecovery] = useState(false)
+  const [authLinkError, setAuthLinkError] = useState<string | null>(null)
   const [online, setOnline] = useState(
     typeof navigator === 'undefined' ? true : navigator.onLine
   )
@@ -302,7 +304,29 @@ export default function App() {
 
   useEffect(() => {
     let mounted = true
-    supabase.auth.getSession().then(({ data: authData }) => {
+    const init = async () => {
+      // Cross-device recovery links use the implicit flow (#access_token=...&
+      // type=recovery). The main client is PKCE and auth-js rejects implicit
+      // callbacks on it, so consume the hash manually with setSession().
+      const recoveryTokens = implicitRecoveryTokensFromLocation()
+      if (recoveryTokens) {
+        window.history.replaceState(
+          null,
+          '',
+          window.location.pathname + window.location.search
+        )
+        setRecovery(true)
+        const { data, error } = await supabase.auth.setSession({
+          access_token: recoveryTokens.accessToken,
+          refresh_token: recoveryTokens.refreshToken
+        })
+        if (!mounted) return
+        if (error || !data.session) {
+          setRecovery(false)
+          setAuthLinkError('重置链接无效或已过期，请重新发送重置密码邮件。')
+        }
+      }
+      const { data: authData } = await supabase.auth.getSession()
       if (!mounted) return
       if (authData.session && recoveryLink.current) {
         setRecovery(true)
@@ -310,7 +334,8 @@ export default function App() {
       }
       setSession(authData.session)
       setReady(true)
-    })
+    }
+    void init()
 
     const { data: subscription } = supabase.auth.onAuthStateChange(
       (event, nextSession) => {
@@ -1033,7 +1058,7 @@ export default function App() {
   }
 
   if (!session) {
-    return <Login />
+    return <Login initialError={authLinkError} />
   }
 
   if (recovery) {
