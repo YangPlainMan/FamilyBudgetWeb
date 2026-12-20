@@ -1,0 +1,38 @@
+name: Budget reminder push
+
+on:
+  schedule:
+    # Daily at 12:00 UTC (20:00 China time).
+    - cron: '0 12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - name: Require reminder secrets
+        env:
+          SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+        run: |
+          if [ -z "$SERVICE_KEY" ] || [ -z "$VAPID_PRIVATE_KEY" ]; then
+            echo "::error::Configure repository secrets SUPABASE_SERVICE_ROLE_KEY and VAPID_PRIVATE_KEY (see README)"
+            exit 1
+          fi
+      - name: Send budget reminders
+        env:
+          SUPABASE_URL: https://sfmnltmrsqjkzjyanges.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
+          VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}
+        run: node scripts/send-budget-reminders.mjs

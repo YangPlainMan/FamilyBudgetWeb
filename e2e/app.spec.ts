@@ -250,4 +250,79 @@ test.describe('FamilyBudgetWeb 关键路径', () => {
     await dataDialog.getByRole('button', { name: '关闭' }).click()
     await expect(expenseAmount(page)).toContainText('42.50')
   })
+
+  test('离线记账：断网新增、修改、删除撤销后联网自动同步', async ({
+    page,
+    context
+  }) => {
+    page.on('dialog', (dialog) => void dialog.accept())
+    await signUp(page)
+    await addTransaction(page, '20', '晚餐')
+    await expect(expenseAmount(page)).toContainText('20.00')
+
+    // Go offline: edit, delete and undo are queued locally.
+    await context.setOffline(true)
+    await expect(page.getByText(/当前处于离线状态/)).toBeVisible()
+
+    await page.locator('button.transaction-row', { hasText: '20.00' }).click()
+    await page.getByPlaceholder('金额').fill('25')
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('.edit-page')).toHaveCount(0)
+    await expect(expenseAmount(page)).toContainText('25.00')
+    await expect(page.locator('.outbox-banner')).toContainText(
+      '1 条离线记录待同步'
+    )
+
+    await page.locator('button.transaction-row', { hasText: '25.00' }).click()
+    await page.getByRole('button', { name: '删除这笔流水' }).click()
+    await expect(expenseAmount(page)).toContainText('0.00')
+    await page.getByRole('button', { name: '撤销' }).click()
+    await expect(expenseAmount(page)).toContainText('25.00')
+
+    // Also add a brand-new transaction offline.
+    await page.locator('button[aria-label="记一笔"]').click()
+    await page.locator('.category-tile', { hasText: '在家做饭' }).click()
+    await page.getByPlaceholder('金额').fill('30')
+    await page.getByPlaceholder('可选').fill('离线午餐')
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(expenseAmount(page)).toContainText('55.00')
+    await expect(page.locator('.outbox-banner')).toContainText(
+      '4 条离线记录待同步'
+    )
+
+    // Back online: outbox flushes automatically and server state matches.
+    await context.setOffline(false)
+    await expect(page.locator('.outbox-banner')).toHaveCount(0)
+    await expect(expenseAmount(page)).toContainText('55.00')
+    await expect(page.getByText(/待同步/)).toHaveCount(0)
+  })
+
+  test('周期交易：新增需确认规则并在首页确认入账', async ({ page }) => {
+    await signUp(page)
+    await openAccountItem(page, '周期交易')
+    const dialog = page.getByRole('dialog', { name: '周期交易' })
+    await expect(dialog).toBeVisible()
+
+    const now = new Date()
+    const day = String(now.getDate())
+    await dialog.getByLabel('规则名称').fill('房租')
+    await dialog.getByLabel('规则金额').fill('1000')
+    const categorySelect = dialog.getByLabel('规则分类')
+    const rentOption = await categorySelect
+      .locator('option', { hasText: '房租房贷' })
+      .getAttribute('value')
+    expect(rentOption).toBeTruthy()
+    await categorySelect.selectOption(rentOption as string)
+    await dialog.getByLabel('每月几号').fill(day)
+    await dialog.getByRole('button', { name: '添加规则' }).click()
+    await expect(dialog.getByText('已新增周期规则')).toBeVisible()
+    await expect(dialog.getByText('房租').first()).toBeVisible()
+    await dialog.getByRole('button', { name: '关闭' }).click()
+
+    const pendingCard = page.getByLabel('待确认的周期记账')
+    await expect(pendingCard).toBeVisible()
+    await pendingCard.getByRole('button', { name: '记入账本' }).click()
+    await expect(pendingCard).toHaveCount(0)
+    await expect(expenseAmount(page)).toContainText('1000.00')
+  })
 })

@@ -24,6 +24,8 @@ import ResetPassword from './components/ResetPassword'
 import EditTransaction from './components/EditTransaction'
 import CategoryDetail from './components/CategoryDetail'
 import MonthTransactions from './components/MonthTransactions'
+import OutboxPanel from './components/OutboxPanel'
+import ReminderSettings from './components/ReminderSettings'
 import {
   compareDates,
   isoDate,
@@ -46,8 +48,11 @@ import {
   loadMembers,
   loadMemberships,
   loadMonth,
+  materializeRecurringOccurrence,
   restoreTransaction,
   settingsFromHousehold,
+  skipRecurringOccurrence,
+  syncOutboxOp,
   updateTransaction,
   type CategoryRow,
   type FamilyMember,
@@ -73,6 +78,22 @@ import {
   writeBootstrapCache,
   writeMonthCache
 } from './lib/cache'
+import {
+  buildOptimisticTransaction,
+  clearUserOutbox,
+  enqueueOutbox,
+  isNetworkError,
+  newClientId,
+  outboxCounts,
+  readOutbox,
+  removeOutboxOp,
+  updateOutboxOp,
+  type OutboxOp
+} from './lib/outbox'
+import {
+  pendingRecurringOccurrences,
+  type RecurringPendingItem
+} from './lib/recurring'
 
 // Secondary pages are loaded on demand so they stay out of the first-screen
 // chunk. They still render as the same modal pages and keep App state.
@@ -82,8 +103,17 @@ const DataPage = lazy(() => import('./components/DataPage'))
 const FamilyPage = lazy(() => import('./components/FamilyPage'))
 const CategorySettings = lazy(() => import('./components/CategorySettings'))
 const TagSettings = lazy(() => import('./components/TagSettings'))
+const RecurringPage = lazy(() => import('./components/RecurringPage'))
 
-type Screen = 'home' | 'stats' | 'budget' | 'data' | 'categories' | 'tags'
+type Screen =
+  | 'home'
+  | 'stats'
+  | 'budget'
+  | 'data'
+  | 'categories'
+  | 'tags'
+  | 'recurring'
+  | 'reminders'
 type DetailType = 'expense' | 'income'
 
 interface DetailState {
@@ -162,7 +192,16 @@ export default function App() {
   const [online, setOnline] = useState(
     typeof navigator === 'undefined' ? true : navigator.onLine
   )
-  const [undoDelete, setUndoDelete] = useState<{ id: string } | null>(null)
+  const [undoDelete, setUndoDelete] = useState<{
+    id: string
+    transaction?: TransactionRecord
+  } | null>(null)
+  const [outbox, setOutbox] = useState<OutboxOp[]>([])
+  const [showOutbox, setShowOutbox] = useState(false)
+  const [syncingOutbox, setSyncingOutbox] = useState(false)
+  const [recurringBusyKey, setRecurringBusyKey] = useState<string | null>(null)
+  const flushingOutbox = useRef(false)
+  const autoRecurringSignature = useRef<string | null>(null)
   const recoveryLink = useRef(recoveryLinkPresent())
   const [pendingInvite, setPendingInvite] = useState<string | null>(
     inviteFromLocation
@@ -586,10 +625,58 @@ export default function App() {
     []
   )
 
+  const flushOutbox = useCallback(async () => {
+    const userId = session?.user?.id
+    if (!userId || !online || flushingOutbox.current) return
+    const initial = readOutbox(userId)
+    if (!initial.some((op) => op.status === 'pending')) return
+    flushingOutbox.current = true
+    setSyncingOutbox(true)
+    let changed = false
+    try {
+      for (const op of initial) {
+        if (op.status !== 'pending') continue
+        try {
+          const result = await syncOutboxOp(op)
+          if (result.conflict) {
+            setOutbox(
+              updateOutboxOp(userId, op.id, {
+                status: 'conflict',
+                error: '这笔流水已在其他设备被修改'
+              })
+            )
+            continue
+          }
+          setOutbox(removeOutboxOp(userId, op.id))
+          changed = true
+        } catch (err) {
+          if (isNetworkError(err)) break
+          setOutbox(
+            updateOutboxOp(userId, op.id, {
+              status: 'error',
+              error: err instanceof Error ? err.message : String(err)
+            })
+          )
+        }
+      }
+    } finally {
+      flushingOutbox.current = false
+      setSyncingOutbox(false)
+    }
+    if (changed) {
+      await refresh(selectedRef.current)
+      const detailAnchor = detailAnchorRef.current
+      if (detailAnchor) {
+        await loadDetailMonth(detailAnchor, { silent: true })
+      }
+      setNotice('离线记录已同步到云端')
+    }
+  }, [session?.user?.id, online, refresh, loadDetailMonth])
+
   useEffect(() => {
     const handleOnline = () => {
       setOnline(true)
-      void refresh(selectedRef.current)
+      void flushOutbox()
     }
     const handleOffline = () => setOnline(false)
     window.addEventListener('online', handleOnline)
@@ -598,7 +685,65 @@ export default function App() {
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
     }
-  }, [refresh])
+  }, [flushOutbox])
+
+  useEffect(() => {
+    if (!session?.user) {
+      setOutbox([])
+      return
+    }
+    setOutbox(readOutbox(session.user.id))
+  }, [session?.user?.id])
+
+  useEffect(() => {
+    if (!online || !session?.user || !household) return
+    if (readOutbox(session.user.id).some((op) => op.status === 'pending')) {
+      void flushOutbox()
+    }
+  }, [online, session?.user?.id, household?.id, flushOutbox])
+
+  // Automatically materialize due occurrences of auto-generate rules. Manual
+  // rules stay pending until the user confirms or skips them on Home.
+  useEffect(() => {
+    if (!online || !household || !data) return
+    const rules = data.recurringRules ?? []
+    const occurrences = data.recurringOccurrences ?? []
+    if (rules.length === 0) return
+    const autoItems = pendingRecurringOccurrences(
+      rules,
+      occurrences,
+      todayLocal()
+    ).filter((item) => item.rule.autoGenerate)
+    if (autoItems.length === 0) return
+    const signature = `${household.id}:${autoItems
+      .map((item) => `${item.rule.id}:${isoDate(item.date)}`)
+      .join(',')}`
+    if (autoRecurringSignature.current === signature) return
+    autoRecurringSignature.current = signature
+    let cancelled = false
+    ;(async () => {
+      let created = false
+      for (const item of autoItems.slice(0, 30)) {
+        if (cancelled) break
+        try {
+          const result = await materializeRecurringOccurrence(
+            item.rule.id,
+            item.date
+          )
+          if (result.created) created = true
+        } catch (err) {
+          setError(err instanceof Error ? err.message : String(err))
+          break
+        }
+      }
+      if (!cancelled && created) {
+        await refresh(selectedRef.current)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [online, household?.id, data, refresh])
 
   useEffect(() => {
     if (!undoDelete) return
@@ -861,23 +1006,96 @@ export default function App() {
     [members]
   )
 
+  const categoryNameFor = (categoryId: string) => {
+    const row = categories.find((category) => category.id === categoryId)
+    return row ? (row.display_name ?? row.name) : categoryId
+  }
+
+  const selectedTagsFor = (input: TransactionInput) => {
+    if (input.type === 'income') return []
+    const ids = input.tagIds ?? []
+    return (data?.tags ?? []).filter((tag) => ids.includes(tag.id))
+  }
+
+  const viewPeriodStart = viewPeriod.start
+
+  const isInViewPeriod = (date: LocalDate) =>
+    sameDate(monthlyPeriod(date, settings).start, viewPeriodStart)
+
+  const commitLocalTransactions = (nextTransactions: TransactionRecord[]) => {
+    if (!data || !household || !session?.user) return
+    const next = { ...data, transactions: nextTransactions }
+    setData(next)
+    writeMonthCache(session.user.id, household.id, selectedRef.current, next)
+  }
+
+  const outboxPayload = (input: TransactionInput, occurredAt: string) => ({
+    type: input.type,
+    amountCents: input.amountCents,
+    categoryId: input.categoryId,
+    note: input.note,
+    occurredOn: input.occurredOn,
+    occurredAt,
+    tagIds: input.type === 'income' ? [] : (input.tagIds ?? [])
+  })
+
   const handleAdd = async (input: TransactionInput) => {
     if (!household || !session?.user) throw new Error('请先登录')
-    await addTransaction(
-      household,
-      session.user.id,
-      input,
-      categories,
-      data?.tags ?? []
-    )
-    setShowAdd(false)
-    if (!isCurrent) {
-      const today = todayLocal()
-      intendedPeriod.current = monthlyPeriod(today, settings).start
-      setSelected(today)
-    } else {
-      await refresh(selected)
+    const today = todayLocal()
+    const occurredAt = sameDate(input.occurredOn, today)
+      ? isoDateTime(new Date())
+      : isoDateTime(new Date(`${isoDate(input.occurredOn)}T12:00:00`))
+    const clientId = newClientId()
+
+    if (online) {
+      try {
+        await addTransaction(
+          household,
+          session.user.id,
+          input,
+          categories,
+          data?.tags ?? [],
+          { clientId, occurredAt }
+        )
+        setShowAdd(false)
+        if (!isCurrent) {
+          intendedPeriod.current = monthlyPeriod(today, settings).start
+          setSelected(today)
+        } else {
+          await refresh(selected)
+        }
+        return
+      } catch (err) {
+        if (!isNetworkError(err)) throw err
+      }
     }
+
+    const payload = outboxPayload(input, occurredAt)
+    const optimistic = buildOptimisticTransaction({
+      id: clientId,
+      type: input.type,
+      amountCents: input.amountCents,
+      categoryId: input.categoryId,
+      categoryName: categoryNameFor(input.categoryId),
+      note: input.note,
+      occurredOn: input.occurredOn,
+      occurredAt,
+      createdBy: session.user.id,
+      version: 1,
+      tags: selectedTagsFor(input)
+    })
+    const ops = enqueueOutbox(session.user.id, {
+      householdId: household.id,
+      kind: 'create',
+      transactionId: clientId,
+      payload
+    })
+    setOutbox(ops)
+    if (isInViewPeriod(input.occurredOn)) {
+      commitLocalTransactions([optimistic, ...(data?.transactions ?? [])])
+    }
+    setShowAdd(false)
+    setNotice('已离线保存，联网后会自动同步')
   }
 
   const canEditTransaction = (transaction: TransactionRecord) =>
@@ -885,7 +1103,7 @@ export default function App() {
 
   const saveEditing = async (input: TransactionInput) => {
     const current = editing
-    if (!current || !household) throw new Error('流水不存在')
+    if (!current || !household || !session?.user) throw new Error('流水不存在')
 
     const occurredAt = sameDate(current.occurredOn, input.occurredOn)
       ? current.occurredAt
@@ -893,49 +1111,210 @@ export default function App() {
         ? isoDateTime(new Date())
         : isoDateTime(new Date(`${isoDate(input.occurredOn)}T12:00:00`))
 
-    await updateTransaction(
-      household.id,
-      current.id,
-      { ...input, occurredAt },
-      categories,
-      current.categoryId,
-      data?.tags ?? [],
-      current.version
-    )
-    await refresh(selected)
-    const detailAnchor = detailAnchorRef.current
-    if (detailAnchor) {
-      await loadDetailMonth(detailAnchor, { silent: true })
+    if (online) {
+      try {
+        await updateTransaction(
+          household.id,
+          current.id,
+          { ...input, occurredAt },
+          categories,
+          current.categoryId,
+          data?.tags ?? [],
+          current.version
+        )
+        await refresh(selected)
+        const detailAnchor = detailAnchorRef.current
+        if (detailAnchor) {
+          await loadDetailMonth(detailAnchor, { silent: true })
+        }
+        setEditing(null)
+        return
+      } catch (err) {
+        if (!isNetworkError(err)) throw err
+      }
+    }
+
+    const payload = outboxPayload(input, occurredAt)
+    const optimistic: TransactionRecord = {
+      ...current,
+      type: input.type,
+      amountCents: input.amountCents,
+      categoryId: input.categoryId,
+      category: categoryNameFor(input.categoryId),
+      note: input.note,
+      occurredOn: input.occurredOn,
+      occurredAt,
+      tags: selectedTagsFor(input),
+      pending: true
+    }
+    const ops = enqueueOutbox(session.user.id, {
+      householdId: household.id,
+      kind: 'update',
+      transactionId: current.id,
+      payload,
+      expectedVersion: current.version
+    })
+    setOutbox(ops)
+    if (isInViewPeriod(input.occurredOn)) {
+      commitLocalTransactions(
+        (data?.transactions ?? []).map((transaction) =>
+          transaction.id === current.id ? optimistic : transaction
+        )
+      )
+    } else {
+      commitLocalTransactions(
+        (data?.transactions ?? []).filter(
+          (transaction) => transaction.id !== current.id
+        )
+      )
     }
     setEditing(null)
+    setNotice('离线修改已保存，联网后会自动同步')
   }
 
   const deleteEditing = async () => {
     const current = editing
-    if (!current) return
-    await deleteTransaction(current.id)
-    await refresh(selected)
-    const detailAnchor = detailAnchorRef.current
-    if (detailAnchor) {
-      await loadDetailMonth(detailAnchor, { silent: true })
+    if (!current || !household || !session?.user) return
+    if (online) {
+      try {
+        await deleteTransaction(current.id)
+        await refresh(selected)
+        const detailAnchor = detailAnchorRef.current
+        if (detailAnchor) {
+          await loadDetailMonth(detailAnchor, { silent: true })
+        }
+        setEditing(null)
+        setUndoDelete({ id: current.id, transaction: current })
+        return
+      } catch (err) {
+        if (!isNetworkError(err)) throw err
+      }
     }
+    const ops = enqueueOutbox(session.user.id, {
+      householdId: household.id,
+      kind: 'delete',
+      transactionId: current.id
+    })
+    setOutbox(ops)
+    commitLocalTransactions(
+      (data?.transactions ?? []).filter(
+        (transaction) => transaction.id !== current.id
+      )
+    )
     setEditing(null)
-    setUndoDelete({ id: current.id })
+    setUndoDelete({ id: current.id, transaction: current })
+    setNotice('已离线删除，联网后会自动同步')
   }
 
   const handleUndoDelete = async () => {
     const target = undoDelete
-    if (!target) return
+    if (!target || !household || !session?.user) return
     setUndoDelete(null)
-    try {
-      await restoreTransaction(target.id)
-      await refresh(selected)
-      const detailAnchor = detailAnchorRef.current
-      if (detailAnchor) {
-        await loadDetailMonth(detailAnchor, { silent: true })
+    if (online) {
+      try {
+        await restoreTransaction(target.id)
+        await refresh(selected)
+        const detailAnchor = detailAnchorRef.current
+        if (detailAnchor) {
+          await loadDetailMonth(detailAnchor, { silent: true })
+        }
+        return
+      } catch (err) {
+        if (!isNetworkError(err)) {
+          setError(err instanceof Error ? err.message : String(err))
+          return
+        }
       }
+    }
+    const ops = enqueueOutbox(session.user.id, {
+      householdId: household.id,
+      kind: 'restore',
+      transactionId: target.id
+    })
+    setOutbox(ops)
+    if (
+      target.transaction &&
+      isInViewPeriod(target.transaction.occurredOn) &&
+      !(data?.transactions ?? []).some(
+        (transaction) => transaction.id === target.id
+      )
+    ) {
+      commitLocalTransactions([
+        target.transaction,
+        ...(data?.transactions ?? [])
+      ])
+    }
+    setNotice('已离线恢复，联网后会自动同步')
+  }
+
+  const handleForceOutbox = (opId: string) => {
+    const userId = session?.user?.id
+    if (!userId) return
+    setOutbox(
+      updateOutboxOp(userId, opId, {
+        status: 'pending',
+        force: true,
+        error: undefined
+      })
+    )
+    if (online) void flushOutbox()
+    else setError('当前处于离线状态，联网后才能同步')
+  }
+
+  const handleDiscardOutbox = (opId: string) => {
+    const userId = session?.user?.id
+    if (!userId) return
+    setOutbox(removeOutboxOp(userId, opId))
+    if (online) void refresh(selectedRef.current)
+  }
+
+  const handleSyncOutbox = () => {
+    if (!online) {
+      setError('当前处于离线状态，联网后才能同步')
+      return
+    }
+    void flushOutbox()
+  }
+
+  const handleRecurringChanged = async () => {
+    await refresh(selectedRef.current)
+  }
+
+  const handleConfirmRecurring = async (item: RecurringPendingItem) => {
+    if (!online) {
+      setError('当前处于离线状态，联网后才能处理周期记账')
+      return
+    }
+    const key = `${item.rule.id}:${isoDate(item.date)}`
+    setRecurringBusyKey(key)
+    try {
+      const result = await materializeRecurringOccurrence(
+        item.rule.id,
+        item.date
+      )
+      await refresh(selected)
+      if (result.created) setNotice(`已记入周期项目「${item.rule.name}」`)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setRecurringBusyKey(null)
+    }
+  }
+
+  const handleSkipRecurring = async (item: RecurringPendingItem) => {
+    if (!online) {
+      setError('当前处于离线状态，联网后才能处理周期记账')
+      return
+    }
+    const key = `${item.rule.id}:${isoDate(item.date)}`
+    setRecurringBusyKey(key)
+    try {
+      await skipRecurringOccurrence(item.rule.id, item.date)
+      await refresh(selected)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setRecurringBusyKey(null)
     }
   }
 
@@ -1024,8 +1403,31 @@ export default function App() {
     )
   }
 
+  const pendingRecurring = useMemo(
+    () =>
+      data
+        ? pendingRecurringOccurrences(
+            data.recurringRules ?? [],
+            data.recurringOccurrences ?? [],
+            todayLocal()
+          ).filter((item) => !item.rule.autoGenerate)
+        : [],
+    [data]
+  )
+
+  const outboxStat = outboxCounts(outbox)
+
   const signOut = async () => {
     if (session?.user) {
+      if (
+        readOutbox(session.user.id).length > 0 &&
+        !window.confirm(
+          '还有未同步的离线记录，退出登录会丢弃它们。确定退出吗？'
+        )
+      ) {
+        return
+      }
+      clearUserOutbox(session.user.id)
       clearUserCache(session.user.id)
       // Pins are device-local; an explicit sign-out must not leak them to the
       // next account on this device.
@@ -1050,6 +1452,8 @@ export default function App() {
     setData(null)
     dataHouseholdRef.current = null
     setUndoDelete(null)
+    setOutbox([])
+    setShowOutbox(false)
     clearPasswordResetPending()
   }
 
@@ -1099,8 +1503,19 @@ export default function App() {
     <div className="app">
       {!online && (
         <div className="offline-banner" role="status">
-          当前处于离线状态，显示的是本机缓存；恢复网络后会自动刷新。
+          当前处于离线状态：可以继续记账，恢复网络后会自动同步。
         </div>
+      )}
+      {outbox.length > 0 && (
+        <button
+          type="button"
+          className={`outbox-banner ${outboxStat.conflict > 0 ? 'conflict' : ''}`}
+          onClick={() => setShowOutbox(true)}
+        >
+          {outboxStat.conflict > 0
+            ? `${outboxStat.conflict} 条离线修改有冲突，点击处理`
+            : `有 ${outbox.length} 条离线记录待同步${syncingOutbox ? '（同步中…）' : '，点击查看'}`}
+        </button>
       )}
       {needRefresh && (
         <div className="update-banner">
@@ -1150,6 +1565,10 @@ export default function App() {
         onOpenStats={() => setScreen('stats')}
         onOpenDetail={openDetail}
         onOpenAccount={() => setShowAccount(true)}
+        pendingRecurring={pendingRecurring}
+        recurringBusyKey={recurringBusyKey}
+        onConfirmRecurring={(item) => void handleConfirmRecurring(item)}
+        onSkipRecurring={(item) => void handleSkipRecurring(item)}
       />
 
       {screen === 'stats' && (
@@ -1211,6 +1630,27 @@ export default function App() {
             tags={data.tags ?? []}
             onClose={() => setScreen('home')}
             onChanged={handleTagsChanged}
+          />
+        </Suspense>
+      )}
+
+      {screen === 'reminders' && (
+        <ReminderSettings
+          household={household}
+          onClose={() => setScreen('home')}
+        />
+      )}
+
+      {screen === 'recurring' && (
+        <Suspense fallback={pageFallback}>
+          <RecurringPage
+            household={household}
+            categories={categories}
+            onClose={() => {
+              setScreen('home')
+              void refresh(selectedRef.current)
+            }}
+            onChanged={handleRecurringChanged}
           />
         </Suspense>
       )}
@@ -1313,6 +1753,14 @@ export default function App() {
             }
             setScreen('tags')
           }}
+          onOpenRecurring={() => {
+            setShowAccount(false)
+            setScreen('recurring')
+          }}
+          onOpenReminders={() => {
+            setShowAccount(false)
+            setScreen('reminders')
+          }}
           onCheckUpdate={checkForUpdates}
           onForceRefresh={forceRefresh}
           onSignOut={signOut}
@@ -1336,6 +1784,18 @@ export default function App() {
             onHouseholdRenamed={handleHouseholdRenamed}
           />
         </Suspense>
+      )}
+
+      {showOutbox && (
+        <OutboxPanel
+          ops={outbox}
+          syncing={syncingOutbox}
+          online={online}
+          onClose={() => setShowOutbox(false)}
+          onSync={handleSyncOutbox}
+          onForce={handleForceOutbox}
+          onDiscard={handleDiscardOutbox}
+        />
       )}
 
       {undoDelete && (

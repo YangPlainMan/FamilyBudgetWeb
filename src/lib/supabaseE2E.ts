@@ -28,7 +28,10 @@ const tables: Record<string, Row[]> = {
   budget_alerts: [],
   audit_logs: [],
   tags: [],
-  transaction_tags: []
+  transaction_tags: [],
+  recurring_rules: [],
+  recurring_occurrences: [],
+  push_subscriptions: []
 }
 
 const users = new Map<string, { id: string; email: string; password: string }>()
@@ -141,6 +144,20 @@ const normalizeRow = (table: string, input: Row): Row => {
   }
   if (table === 'budget_plans' || table === 'budget_instances') {
     row.active ??= true
+  }
+  if (table === 'recurring_rules') {
+    row.note ??= ''
+    row.active ??= true
+    row.auto_generate ??= false
+    if (!row.created_by) row.created_by = session?.user?.id ?? null
+    row.updated_at ??= nowIso()
+  }
+  if (table === 'recurring_occurrences') {
+    row.created_by ??= session?.user?.id ?? null
+  }
+  if (table === 'push_subscriptions') {
+    row.updated_at ??= nowIso()
+    if (!row.user_id) row.user_id = session?.user?.id ?? null
   }
   return row
 }
@@ -482,6 +499,18 @@ const rpcHandlers: Record<string, (params: any) => any> = {
   },
   create_transaction_with_tags: (p) => {
     const userId = requireUser()
+    if (p.p_id) {
+      const existing = tables.transactions.find((row) => row.id === p.p_id)
+      if (existing) {
+        if (
+          existing.household_id === p.p_household_id &&
+          existing.created_by === userId
+        ) {
+          return existing
+        }
+        throw new Error('流水 ID 已被占用')
+      }
+    }
     const input = {
       household_id: p.p_household_id,
       created_by: userId,
@@ -496,6 +525,7 @@ const rpcHandlers: Record<string, (params: any) => any> = {
     const tagIds = assertTags(p.p_household_id, p.p_tag_ids ?? [])
     const row = normalizeRow('transactions', {
       ...input,
+      id: p.p_id ?? undefined,
       note,
       visibility: 'household'
     })
@@ -677,6 +707,92 @@ const rpcHandlers: Record<string, (params: any) => any> = {
       plans: plans.length,
       periods: periods.length,
       budgets: budgetCount
+    }
+  },
+  materialize_recurring_occurrence: (p) => {
+    const userId = requireUser()
+    const rule = tables.recurring_rules.find((row) => row.id === p.p_rule_id)
+    if (!rule) throw new Error('周期规则不存在')
+    if (rule.active === false) throw new Error('周期规则已暂停')
+    const existing = tables.recurring_occurrences.find(
+      (row) =>
+        row.rule_id === p.p_rule_id &&
+        row.occurrence_date === p.p_occurrence_date
+    )
+    if (existing) {
+      return {
+        occurrenceId: existing.id,
+        status: existing.status,
+        transactionId: existing.transaction_id ?? null,
+        created: false
+      }
+    }
+    const category = tables.categories.find(
+      (row) =>
+        row.id === rule.category_id && row.household_id === rule.household_id
+    )
+    if (!category) throw new Error('分类不存在或不属于当前家庭')
+    const tx = normalizeRow('transactions', {
+      household_id: rule.household_id,
+      created_by: rule.created_by ?? userId,
+      type: rule.kind,
+      amount_cents: rule.amount_cents,
+      category_id: rule.category_id,
+      occurred_at: `${p.p_occurrence_date}T12:00:00Z`,
+      occurred_on: p.p_occurrence_date,
+      note: rule.note ?? '',
+      visibility: 'household',
+      version: 1,
+      deleted_at: null
+    })
+    tables.transactions.push(tx)
+    const occurrence = normalizeRow('recurring_occurrences', {
+      rule_id: rule.id,
+      household_id: rule.household_id,
+      occurrence_date: p.p_occurrence_date,
+      status: 'generated',
+      transaction_id: tx.id,
+      created_by: userId
+    })
+    tables.recurring_occurrences.push(occurrence)
+    return {
+      occurrenceId: occurrence.id,
+      status: 'generated',
+      transactionId: tx.id,
+      created: true
+    }
+  },
+  skip_recurring_occurrence: (p) => {
+    const userId = requireUser()
+    const rule = tables.recurring_rules.find((row) => row.id === p.p_rule_id)
+    if (!rule) throw new Error('周期规则不存在')
+    const existing = tables.recurring_occurrences.find(
+      (row) =>
+        row.rule_id === p.p_rule_id &&
+        row.occurrence_date === p.p_occurrence_date
+    )
+    if (existing) {
+      return {
+        occurrenceId: existing.id,
+        status: existing.status,
+        transactionId: existing.transaction_id ?? null,
+        created: false
+      }
+    }
+    const occurrence = normalizeRow('recurring_occurrences', {
+      rule_id: rule.id,
+      household_id: rule.household_id,
+      occurrence_date: p.p_occurrence_date,
+      status: 'skipped',
+      transaction_id: null,
+      created_by: userId
+    })
+    tables.recurring_occurrences.push(occurrence)
+    return {
+      occurrenceId: occurrence.id,
+      status: 'skipped',
+      transactionId: null,
+      created: true
     }
   },
   create_household_invite: (p) => {

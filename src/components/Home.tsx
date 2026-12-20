@@ -40,6 +40,7 @@ import {
 } from '../lib/transactions'
 import { ChevronLeft, ChevronRight, PlusIcon } from './Icons'
 import TagChips from './TagChips'
+import type { RecurringPendingItem } from '../lib/recurring'
 
 interface CategoryBudgetEntry {
   budget: Budget
@@ -82,6 +83,10 @@ interface HomeProps {
   onOpenStats: () => void
   onOpenDetail: (type: 'expense' | 'income') => void
   onOpenAccount: () => void
+  pendingRecurring?: RecurringPendingItem[]
+  recurringBusyKey?: string | null
+  onConfirmRecurring?: (item: RecurringPendingItem) => void
+  onSkipRecurring?: (item: RecurringPendingItem) => void
 }
 
 export default function Home({
@@ -103,7 +108,11 @@ export default function Home({
   onOpenBudget,
   onOpenStats,
   onOpenDetail,
-  onOpenAccount
+  onOpenAccount,
+  pendingRecurring = [],
+  recurringBusyKey = null,
+  onConfirmRecurring,
+  onSkipRecurring
 }: HomeProps) {
   const period = monthData.monthly?.period
 
@@ -446,6 +455,52 @@ export default function Home({
         </button>
       </div>
 
+      {pendingRecurring.length > 0 && (
+        <section
+          className="panel recurring-pending"
+          aria-label="待确认的周期记账"
+        >
+          <div className="section-heading">
+            <h2 className="section-title">待确认的周期记账</h2>
+            <span className="section-hint">{pendingRecurring.length} 条</span>
+          </div>
+          {pendingRecurring.map((item) => {
+            const busyKey = `${item.rule.id}:${item.date.year}-${item.date.month}-${item.date.day}`
+            const busy = recurringBusyKey === busyKey
+            return (
+              <div className="recurring-pending-row" key={busyKey}>
+                <div className="recurring-pending-main">
+                  <strong>{item.rule.name}</strong>
+                  <span className="muted small">
+                    {item.rule.kind === 'income' ? '收入' : '支出'} ·{' '}
+                    {shortDateLabel(item.date)} · ¥
+                    {money(item.rule.amountCents)}
+                  </span>
+                </div>
+                <div className="recurring-pending-actions">
+                  <button
+                    type="button"
+                    className="text-button accent"
+                    disabled={busy}
+                    onClick={() => onConfirmRecurring?.(item)}
+                  >
+                    记入账本
+                  </button>
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={busy}
+                    onClick={() => onSkipRecurring?.(item)}
+                  >
+                    跳过
+                  </button>
+                </div>
+              </div>
+            )
+          })}
+        </section>
+      )}
+
       {categoryGroups.length > 0 && (
         <section className="panel">
           <div className="section-heading">
@@ -614,6 +669,7 @@ export default function Home({
                             memberNames[transaction.createdBy]
                               ? ` · ${memberNames[transaction.createdBy]}`
                               : ''}
+                            {transaction.pending ? ' · 待同步' : ''}
                           </span>
                           {transaction.type !== 'income' && (
                             <TagChips

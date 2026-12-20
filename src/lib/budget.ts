@@ -71,6 +71,8 @@ export interface TransactionRecord {
   createdAt: string
   /** Optimistic-lock revision; bumped on every server-side update. */
   version?: number
+  /** True for an optimistic row saved offline and waiting for outbox sync. */
+  pending?: boolean
   /** Household-shared cross-cutting tags; always an array (may be empty). */
   tags: TagRow[]
 }

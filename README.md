@@ -442,8 +442,8 @@ BASE_PATH=/FamilyBudgetWeb/ npm run build
 | 层 | 内容 |
 |---|---|
 | 单元测试（Vitest） | 聚合/周期/结转/分类树/标签/CSV/JSON/缓存/金额边界等纯逻辑 |
-| SQL 集成测试（PostgreSQL 16） | `supabase/tests/ci_bootstrap.sql` 模拟 Supabase auth/角色/publication；从零执行 `0001`–`0013` 迁移，再跑 `rls_test.sql`、`invite_rpc_test.sql`、`integrity_0012_test.sql`（原子 RPC、乐观锁、软删除、导入、权限） |
-| 浏览器 E2E（Playwright） | 登录/退出、记一笔→编辑→删除→撤销、预算设置、分类/标签管理、JSON 导出→导入、CSV 导入去重。测试使用 `VITE_E2E_MOCK=1` 的浏览器内 Supabase 替身（不联网、可重复）；真实数据库语义由 SQL 集成测试覆盖 |
+| SQL 集成测试（PostgreSQL 16） | `supabase/tests/ci_bootstrap.sql` 模拟 Supabase auth/角色/publication；从零执行 `0001`–`0014` 迁移，再跑 `rls_test.sql`、`invite_rpc_test.sql`、`integrity_0012_test.sql`（原子 RPC、乐观锁、软删除、导入、权限） |
+| 浏览器 E2E（Playwright） | 登录/退出、忘记密码/跨设备恢复、记一笔→编辑→删除→撤销、预算设置、分类/标签管理、JSON 导出→导入、CSV 导入去重、离线 outbox 同步、周期交易确认入账。测试使用 `VITE_E2E_MOCK=1` 的浏览器内 Supabase 替身（不联网、可重复）；真实数据库语义由 SQL 集成测试覆盖 |
 | 静态检查 | ESLint + Prettier + Dependabot |
 
 CI（`.github/workflows/ci.yml`）包含 `check` / `db` / `e2e` 三个 job；`deploy.yml` 部署前仍跑 `npm test`。
@@ -512,14 +512,30 @@ CSV 导出与再导入回环、分类预算内部滑动、
 - 分类、预算计划、流水查询并行，预算计划复用分类结果；
 - 分类预算固定 218px 高度，内部上下滑动，不再撑长首页。
 
-## 后续
+## 离线记账、周期交易与预算提醒（0014）
 
-- 离线编辑与 outbox
-- Web Push 预算提醒
+- **离线记账 + outbox**：断网（或请求网络失败）时新增/修改/删除/恢复流水会写入本机队列
+  （`localStorage`，按用户隔离），首页立即乐观显示并标记「待同步」；联网后自动按顺序
+  重放到云端。创建流水使用客户端 UUID + `create_transaction_with_tags(..., p_id)` 幂等，
+  重复重试不会产生重复流水；修改沿用乐观锁 `version`，若其他设备已修改会进入「冲突」，
+  点击顶部提示条在队列面板中选择「用我的覆盖」或「放弃我的修改」。
+- **周期交易**（账户 → 周期交易）：支持每天/每周/每月/每年、开始/结束日期、月底自动
+  顺延、备注与自动记账开关；关闭自动记账时首页显示「待确认的周期记账」，可一键
+  「记入账本」或「跳过」。同一规则同一日期由 `recurring_occurrences` 唯一约束保证只
+  生成/跳过一次；开启自动记账的规则会在打开应用联网时自动补生成到期流水。
+- **Web Push 预算提醒**（账户 → 预算提醒）：开启后订阅保存在 `push_subscriptions`；
+  `.github/workflows/budget-reminders.yml` 每天 12:00 UTC（北京时间 20:00）运行
+  `scripts/send-budget-reminders.mjs`，当本月净支出达到月度总预算 80% 或超支时向已订阅
+  设备推送通知。需要 GitHub Secrets：`VAPID_PRIVATE_KEY`、`VAPID_SUBJECT`
+  （已有 `SUPABASE_SERVICE_ROLE_KEY`）。iPhone 需要先从主屏幕 PWA 打开（iOS 16.4+）且
+  系统版本/浏览器支持 Web Push。
+- **部署闸门**：新前端依赖 0014 的新表与 RPC（`create_transaction_with_tags` 9 参数、
+  `recurring_rules`/`recurring_occurrences`/`push_subscriptions`）；**先执行 0014，
+  再部署前端**。0014 对旧前端向后兼容（新增 RPC 默认参数/新表）。
 
 ## 可靠性与发布工程（2026-12-20）
 
-- 数据库迁移已补齐基线：`supabase/migrations/0001`–`0013` 可从零重建（说明见
+- 数据库迁移已补齐基线：`supabase/migrations/0001`–`0014` 可从零重建（说明见
   `supabase/README.md`）；
 - 写入改为原子 RPC（`0012_integrity_and_atomicity.sql`）：流水 + 标签同事务；
   导入的流水/标签/预算在单事务内完成；更新带乐观锁（`version`），并发修改会提示

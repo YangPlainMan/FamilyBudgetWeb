@@ -2,6 +2,49 @@
 
 > 每次更新都记录：**问题 / 原因 / 处理 / 验证 / 提交**，方便在 GitHub 上直接看懂改动逻辑。
 
+## 2026-12-21 · 离线记账 outbox、周期交易、Web Push 预算提醒
+
+### 问题
+
+- 离线时只能看缓存，无法记账；弱网写入失败就直接报错；
+- 房租/订阅/工资等固定收支需要每月手动录入；
+- 预算快用完时没有主动提醒。
+
+### 处理
+
+- 新增 `0014_offline_recurring_push.sql`：
+  - `create_transaction_with_tags` 增加可选 `p_id uuid`（客户端 UUID 幂等重试）；
+  - `recurring_rules` / `recurring_occurrences` + RLS + `materialize_recurring_occurrence` /
+    `skip_recurring_occurrence`（同一规则同一日期只处理一次）；
+  - `push_subscriptions` + RLS（每人仅能读写自己的订阅）。
+- 新增 `src/lib/outbox.ts`（按用户隔离的 localStorage 队列、连续修改折叠、网络错误识别、
+  版本冲突识别）+ 单元测试；
+- App 接入离线队列：离线/网络失败自动入队并乐观更新首页与缓存，联网/启动/切回前台自动
+  重放；冲突在顶部提示条 → 队列面板中「用我的覆盖 / 放弃我的修改」；退出登录前提醒未同步
+  记录；离线删除/撤销同样入队；
+- 新增 `src/lib/recurring.ts` 与 `RecurringPage`：每天/每周/每月/每年规则管理、月底顺延、
+  自动记账开关；首页「待确认的周期记账」可确认入账/跳过；自动规则在打开应用时到期生成；
+- 新增 `ReminderSettings`、`public/push-sw.js`（Workbox `importScripts` 注入 push/
+  notificationclick）、`push.ts`、VAPID 公钥；sender 脚本 `scripts/send-budget-reminders.mjs`
+  + 每日定时工作流 `.github/workflows/budget-reminders.yml`（80% 阈值/超支提醒）；
+- SQL 测试新增 `integrity_0014_test.sql`；E2E 新增离线 outbox 与周期交易 2 条（共 10 条）；
+  更新 README / supabase README。
+
+### 验证
+
+```text
+npm run lint         -> 0 errors
+npm run format:check -> 通过
+npm run check        -> 21 files / 126 tests passed
+npm run test:e2e     -> 10 passed（本地 Chrome）
+npm run build        -> 成功（precache 22 entries，sw.js 含 importScripts("push-sw.js")）
+SQL（本地 PostgreSQL 16 从零执行 0001–0014）-> 4 组测试全部 PASSED
+```
+
+### 提交
+
+- 见下方提交。
+
 ## 2026-12-20 · 找回密码链接回到登录页修复（手动消费 implicit 恢复 hash）
 
 ### 问题

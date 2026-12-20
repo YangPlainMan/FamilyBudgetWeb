@@ -1,4 +1,12 @@
 import { supabase } from './supabase'
+import { isVersionConflictError, newClientId, type OutboxOp } from './outbox'
+import {
+  mapRecurringOccurrenceRow,
+  mapRecurringRuleRow,
+  type RecurringOccurrence,
+  type RecurringRule,
+  type RecurringRuleInput
+} from './recurring'
 import { type CategoryKind } from './categories'
 import { buildCategoryTree, resolveImportCategory } from './categoryTree'
 import { isLegacyInternalName } from './categoryTemplate'
@@ -109,6 +117,9 @@ export interface MonthData {
   transactions: TransactionRecord[]
   /** Keyed by canonical category id. */
   rollovers: Record<string, CategoryRollover>
+  /** Recurring rules/occurrences; optional for old cached MonthData. */
+  recurringRules?: RecurringRule[]
+  recurringOccurrences?: RecurringOccurrence[]
 }
 
 const DB_SCOPE: Record<BudgetScope, string> = {
@@ -1076,12 +1087,14 @@ export const loadMonth = async (
   // Categories, plans, tags and the annual transaction window load together.
   // The annual window lets us calculate category rollover without a second
   // query; tags are only attached to the selected month's transactions.
-  const [categories, plans, yearTransactions, tags] = await Promise.all([
-    categoriesPromise,
-    loadPlans(household.id, categoriesPromise),
-    loadTransactions(household.id, yearPeriod.start, yearPeriod.end),
-    loadTags(household.id)
-  ])
+  const [categories, plans, yearTransactions, tags, recurring] =
+    await Promise.all([
+      categoriesPromise,
+      loadPlans(household.id, categoriesPromise),
+      loadTransactions(household.id, yearPeriod.start, yearPeriod.end),
+      loadTags(household.id),
+      loadRecurringData(household.id)
+    ])
   const transactionRows = yearTransactions.filter(
     (transaction) =>
       compareDates(transaction.occurredOn, period.start) >= 0 &&
@@ -1123,7 +1136,17 @@ export const loadMonth = async (
     yearPeriod
   )
 
-  return { plans, categories, tags, monthly, annual, transactions, rollovers }
+  return {
+    plans,
+    categories,
+    tags,
+    monthly,
+    annual,
+    transactions,
+    rollovers,
+    recurringRules: recurring.rules,
+    recurringOccurrences: recurring.occurrences
+  }
 }
 
 export const categoryKindForType = (type: TransactionType): CategoryKind =>
@@ -1164,8 +1187,9 @@ export const addTransaction = async (
   userId: string,
   input: TransactionInput,
   categories: CategoryRow[],
-  tags: TagRow[] = []
-): Promise<void> => {
+  tags: TagRow[] = [],
+  options: { clientId?: string; occurredAt?: string } = {}
+): Promise<string> => {
   const kind = categoryKindForType(input.type)
   validateCategorySelection(categories, input.categoryId, kind, household.id)
   const selectedTags = validateTagIdsForTransaction(tags, input.tagIds ?? [], {
@@ -1174,12 +1198,14 @@ export const addTransaction = async (
 
   const today = todayLocal()
   const occurredAt =
-    compareDates(input.occurredOn, today) === 0
+    options.occurredAt ??
+    (compareDates(input.occurredOn, today) === 0
       ? isoDateTime(new Date())
-      : isoDateTime(new Date(`${isoDate(input.occurredOn)}T12:00:00`))
+      : isoDateTime(new Date(`${isoDate(input.occurredOn)}T12:00:00`)))
+  const clientId = options.clientId ?? newClientId()
 
   // Single atomic RPC: the transaction row and its tag links commit or roll
-  // back together (0012_integrity_and_atomicity.sql).
+  // back together (0012). p_id makes retrying an offline create idempotent.
   const { error } = await supabase.rpc('create_transaction_with_tags', {
     p_household_id: household.id,
     p_type: input.type,
@@ -1188,9 +1214,11 @@ export const addTransaction = async (
     p_occurred_at: occurredAt,
     p_occurred_on: isoDate(input.occurredOn),
     p_note: input.note,
-    p_tag_ids: selectedTags.map((tag) => tag.id)
+    p_tag_ids: selectedTags.map((tag) => tag.id),
+    p_id: clientId
   })
   if (error) throw new Error(errorMessage(error))
+  return clientId
 }
 
 export const updateTransaction = async (
@@ -1257,6 +1285,269 @@ export const restoreTransaction = async (id: string): Promise<void> => {
   const { error } = await supabase.rpc('restore_transaction', {
     p_transaction_id: id
   })
+  if (error) throw new Error(errorMessage(error))
+}
+
+/**
+ * Replays one offline outbox operation against the server RPCs. Network
+ * failures throw (caller keeps the op pending); optimistic-lock conflicts
+ * return { conflict: true } so the UI can ask the user to overwrite or discard.
+ */
+export const syncOutboxOp = async (
+  op: OutboxOp
+): Promise<{ conflict?: boolean }> => {
+  if (op.kind === 'create') {
+    const payload = op.payload
+    if (!payload) throw new Error('离线记录缺少内容')
+    const { error } = await supabase.rpc('create_transaction_with_tags', {
+      p_household_id: op.householdId,
+      p_type: payload.type,
+      p_amount_cents: payload.amountCents,
+      p_category_id: payload.categoryId,
+      p_occurred_at: payload.occurredAt,
+      p_occurred_on: isoDate(payload.occurredOn),
+      p_note: payload.note,
+      p_tag_ids: payload.tagIds,
+      p_id: op.transactionId
+    })
+    if (error) throw new Error(errorMessage(error))
+    return {}
+  }
+  if (op.kind === 'update') {
+    const payload = op.payload
+    if (!payload) throw new Error('离线修改缺少内容')
+    const { error } = await supabase.rpc('update_transaction_with_tags', {
+      p_transaction_id: op.transactionId,
+      p_expected_version:
+        op.force === true ? null : (op.expectedVersion ?? null),
+      p_type: payload.type,
+      p_amount_cents: payload.amountCents,
+      p_category_id: payload.categoryId,
+      p_occurred_at: payload.occurredAt,
+      p_occurred_on: isoDate(payload.occurredOn),
+      p_note: payload.note,
+      p_tag_ids: payload.tagIds
+    })
+    if (error) {
+      if (isVersionConflictError(error)) return { conflict: true }
+      throw new Error(errorMessage(error))
+    }
+    return {}
+  }
+  if (op.kind === 'delete') {
+    const { error } = await supabase.rpc('soft_delete_transaction', {
+      p_transaction_id: op.transactionId
+    })
+    if (error) throw new Error(errorMessage(error))
+    return {}
+  }
+  const { error } = await supabase.rpc('restore_transaction', {
+    p_transaction_id: op.transactionId
+  })
+  if (error) throw new Error(errorMessage(error))
+  return {}
+}
+
+// ---------------------------------------------------------------------------
+// Recurring transactions (0014)
+// ---------------------------------------------------------------------------
+
+export const loadRecurringData = async (
+  householdId: string
+): Promise<{ rules: RecurringRule[]; occurrences: RecurringOccurrence[] }> => {
+  const [rulesResult, occurrencesResult] = await Promise.all([
+    supabase
+      .from('recurring_rules')
+      .select(
+        'id, household_id, created_by, name, kind, amount_cents, category_id, note, frequency, day_of_month, weekday, month, start_date, end_date, auto_generate, active, created_at'
+      )
+      .eq('household_id', householdId)
+      .order('created_at'),
+    supabase
+      .from('recurring_occurrences')
+      .select('id, rule_id, occurrence_date, status, transaction_id')
+      .eq('household_id', householdId)
+      .order('occurrence_date', { ascending: false })
+      .limit(2000)
+  ])
+  if (rulesResult.error) throw new Error(errorMessage(rulesResult.error))
+  if (occurrencesResult.error) {
+    throw new Error(errorMessage(occurrencesResult.error))
+  }
+  return {
+    rules: ((rulesResult.data ?? []) as any[]).map(mapRecurringRuleRow),
+    occurrences: ((occurrencesResult.data ?? []) as any[]).map(
+      mapRecurringOccurrenceRow
+    )
+  }
+}
+
+const recurringRuleRow = (input: RecurringRuleInput) => ({
+  name: input.name.trim(),
+  kind: input.kind,
+  amount_cents: input.amountCents,
+  category_id: input.categoryId,
+  note: input.note.trim(),
+  frequency: input.frequency,
+  day_of_month:
+    input.frequency === 'monthly' || input.frequency === 'yearly'
+      ? (input.dayOfMonth ?? 1)
+      : null,
+  weekday: input.frequency === 'weekly' ? (input.weekday ?? 0) : null,
+  month: input.frequency === 'yearly' ? (input.month ?? 1) : null,
+  start_date: isoDate(input.startDate),
+  end_date: input.endDate ? isoDate(input.endDate) : null,
+  auto_generate: input.autoGenerate
+})
+
+export const createRecurringRule = async (
+  householdId: string,
+  input: RecurringRuleInput
+): Promise<string> => {
+  const { data, error } = await supabase
+    .from('recurring_rules')
+    .insert({ household_id: householdId, ...recurringRuleRow(input) })
+    .select('id')
+    .single()
+  const row = requireData(data as { id: string } | null, error)
+  return row.id
+}
+
+export const updateRecurringRule = async (
+  ruleId: string,
+  input: RecurringRuleInput,
+  active: boolean
+): Promise<void> => {
+  const { data, error } = await supabase
+    .from('recurring_rules')
+    .update({ ...recurringRuleRow(input), active })
+    .eq('id', ruleId)
+    .select('id')
+  if (error) throw new Error(errorMessage(error))
+  if (!data || (Array.isArray(data) && data.length === 0)) {
+    throw new Error('没有权限修改该周期规则')
+  }
+}
+
+export const setRecurringRuleFlags = async (
+  ruleId: string,
+  flags: { active?: boolean; autoGenerate?: boolean }
+): Promise<void> => {
+  const patch: Record<string, unknown> = {}
+  if (flags.active !== undefined) patch.active = flags.active
+  if (flags.autoGenerate !== undefined) patch.auto_generate = flags.autoGenerate
+  if (Object.keys(patch).length === 0) return
+  const { data, error } = await supabase
+    .from('recurring_rules')
+    .update(patch)
+    .eq('id', ruleId)
+    .select('id')
+  if (error) throw new Error(errorMessage(error))
+  if (!data || (Array.isArray(data) && data.length === 0)) {
+    throw new Error('没有权限修改该周期规则')
+  }
+}
+
+export const deleteRecurringRule = async (ruleId: string): Promise<void> => {
+  const { data, error } = await supabase
+    .from('recurring_rules')
+    .delete()
+    .eq('id', ruleId)
+    .select('id')
+  if (error) throw new Error(errorMessage(error))
+  if (!data || (Array.isArray(data) && data.length === 0)) {
+    throw new Error('没有权限删除该周期规则')
+  }
+}
+
+export const materializeRecurringOccurrence = async (
+  ruleId: string,
+  occurrenceDate: LocalDate
+): Promise<{ created: boolean; transactionId?: string | null }> => {
+  const { data, error } = await supabase.rpc(
+    'materialize_recurring_occurrence',
+    {
+      p_rule_id: ruleId,
+      p_occurrence_date: isoDate(occurrenceDate)
+    }
+  )
+  if (error) throw new Error(errorMessage(error))
+  const row = (data ?? {}) as {
+    created?: boolean
+    transactionId?: string | null
+  }
+  return { created: row.created === true, transactionId: row.transactionId }
+}
+
+export const skipRecurringOccurrence = async (
+  ruleId: string,
+  occurrenceDate: LocalDate
+): Promise<void> => {
+  const { error } = await supabase.rpc('skip_recurring_occurrence', {
+    p_rule_id: ruleId,
+    p_occurrence_date: isoDate(occurrenceDate)
+  })
+  if (error) throw new Error(errorMessage(error))
+}
+
+// ---------------------------------------------------------------------------
+// Web Push subscriptions (0014)
+// ---------------------------------------------------------------------------
+
+export interface PushSubscriptionInput {
+  endpoint: string
+  p256dh: string
+  auth: string
+  userAgent?: string
+}
+
+export interface PushSubscriptionRow {
+  id: string
+  household_id: string
+  endpoint: string
+}
+
+export const loadPushSubscriptions = async (): Promise<
+  PushSubscriptionRow[]
+> => {
+  const { data, error } = await supabase
+    .from('push_subscriptions')
+    .select('id, household_id, endpoint')
+    .order('created_at')
+  if (error) throw new Error(errorMessage(error))
+  return ((data ?? []) as any[]).map((row) => ({
+    id: row.id,
+    household_id: row.household_id,
+    endpoint: row.endpoint
+  }))
+}
+
+export const savePushSubscription = async (
+  householdId: string,
+  input: PushSubscriptionInput
+): Promise<void> => {
+  const { error: deleteError } = await supabase
+    .from('push_subscriptions')
+    .delete()
+    .eq('endpoint', input.endpoint)
+  if (deleteError) throw new Error(errorMessage(deleteError))
+  const { error } = await supabase.from('push_subscriptions').insert({
+    household_id: householdId,
+    endpoint: input.endpoint,
+    p256dh: input.p256dh,
+    auth: input.auth,
+    user_agent: input.userAgent ?? null
+  })
+  if (error) throw new Error(errorMessage(error))
+}
+
+export const deletePushSubscription = async (
+  endpoint: string
+): Promise<void> => {
+  const { error } = await supabase
+    .from('push_subscriptions')
+    .delete()
+    .eq('endpoint', endpoint)
   if (error) throw new Error(errorMessage(error))
 }
 

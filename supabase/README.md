@@ -18,6 +18,7 @@
 0011_transaction_tags.sql              # 流水标签
 0012_integrity_and_atomicity.sql       # 原子写入、乐观锁、软删除、边界校验
 0013_service_role_grants.sql           # service_role 表权限（服务器端备份/恢复）
+0014_offline_recurring_push.sql        # 幂等离线创建(p_id)、周期交易、Web Push 订阅
 ```
 
 0001–0003 与 iOS 工程 `../FamilyBudget/supabase/migrations` 一致，已共同部署在
@@ -45,8 +46,9 @@ npm run test:db
 ```
 
 等价于：用 `supabase/tests/ci_bootstrap.sql` 创建角色/`auth.users`/`auth.uid()`/
-`supabase_realtime` publication → 依次执行 `migrations/0001`–`0013` →
-执行 `rls_test.sql`、`invite_rpc_test.sql`、`integrity_0012_test.sql`。
+`supabase_realtime` publication → 依次执行 `migrations/0001`–`0014` →
+执行 `rls_test.sql`、`invite_rpc_test.sql`、`integrity_0012_test.sql`、
+`integrity_0014_test.sql`。
 
 也可以对真实 Supabase 项目手动跑（Management API）：
 
@@ -54,6 +56,7 @@ npm run test:db
 ./supabase/query.sh supabase/tests/rls_test.sql
 ./supabase/query.sh supabase/tests/invite_rpc_test.sql
 ./supabase/query.sh supabase/tests/integrity_0012_test.sql
+./supabase/query.sh supabase/tests/integrity_0014_test.sql
 ```
 
 测试会创建临时用户/家庭并在结束时清理。**在正式库上运行前先确认没有冲突的

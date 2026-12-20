@@ -2488,7 +2488,7 @@ button.budget-category-toggle {
 .offline-banner {
   position: sticky;
   top: 0;
-  z-index: 60;
+  z-index: 30;
   padding: 10px 14px;
   background: #fff2cc;
   color: #6b4e00;
@@ -2532,4 +2532,159 @@ button.budget-category-toggle {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* ---------- offline outbox & recurring transactions ---------- */
+
+.outbox-banner {
+  display: block;
+  width: 100%;
+  border: 0;
+  padding: 10px 14px;
+  background: #eef4ff;
+  color: #23407a;
+  font-size: 13px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.outbox-banner.conflict {
+  background: #ffe6e2;
+  color: #8a1c15;
+}
+
+.outbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.outbox-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+}
+
+.outbox-row.status-conflict {
+  border: 1px solid #f0b4ae;
+}
+
+.outbox-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.outbox-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.outbox-row-actions .text-button {
+  min-height: 32px;
+  padding: 4px 6px;
+}
+
+.recurring-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recurring-pending-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.recurring-pending-row:first-of-type {
+  border-top: 0;
+}
+
+.recurring-pending-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.recurring-pending-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.recurring-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.recurring-form .form-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.recurring-form .form-row label {
+  flex-shrink: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.recurring-form .form-row input,
+.recurring-form .form-row select {
+  min-width: 0;
+  max-width: 60%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  background: #fff;
+  font: inherit;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.recurring-rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.recurring-rule {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+}
+
+.recurring-rule.paused {
+  opacity: 0.65;
+}
+
+.recurring-rule-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.recurring-rule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
 }

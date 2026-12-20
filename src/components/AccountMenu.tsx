@@ -22,6 +22,8 @@ interface AccountMenuProps {
   onOpenData: () => void
   onOpenCategories: () => void
   onOpenTags: () => void
+  onOpenRecurring: () => void
+  onOpenReminders: () => void
   onCheckUpdate: () => void
   onForceRefresh: () => void
   onSignOut: () => void
@@ -42,6 +44,8 @@ export default function AccountMenu({
   onOpenData,
   onOpenCategories,
   onOpenTags,
+  onOpenRecurring,
+  onOpenReminders,
   onCheckUpdate,
   onForceRefresh,
   onSignOut
@@ -98,6 +102,14 @@ export default function AccountMenu({
               <span>标签管理</span>
             </button>
           )}
+          <button className="menu-row" onClick={onOpenRecurring}>
+            <RefreshIcon />
+            <span>周期交易</span>
+          </button>
+          <button className="menu-row" onClick={onOpenReminders}>
+            <RefreshIcon />
+            <span>预算提醒</span>
+          </button>
           <button className="menu-row" onClick={onOpenData}>
             <DownloadIcon />
             <span>导入 / 导出数据</span>

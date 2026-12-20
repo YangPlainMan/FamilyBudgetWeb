@@ -35,7 +35,8 @@ done
 for t in \
   supabase/tests/rls_test.sql \
   supabase/tests/invite_rpc_test.sql \
-  supabase/tests/integrity_0012_test.sql; do
+  supabase/tests/integrity_0012_test.sql \
+  supabase/tests/integrity_0014_test.sql; do
   echo "== $t"
   run_sql < "$t"
 done
