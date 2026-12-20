@@ -1,0 +1,56 @@
+# Supabase 数据库与迁移
+
+项目 ref：`sfmnltmrsqjkzjyanges`（BudgetApp）。
+
+## 迁移文件（从零可重建）
+
+```text
+0001_init.sql                          # 基线 schema + RLS（来自 iOS 工程，已在线）
+0002_grants_and_initial_membership.sql # 授权、profiles、owner 自动入组
+0003_invites_and_owner_visibility.sql  # 邀请 RPC、owner 可见性
+0004_family_interaction.sql            # 成员资料互读、Realtime
+0005_household_management.sql          # 家庭管理
+0006_household_realtime.sql            # Realtime
+0007_owner_protection.sql              # 所有者保护
+0008_performance_indexes.sql           # 索引
+0009_category_tree.sql                 # 两级分类树
+0010_category_v2.sql                   # 分类 v2 模板
+0011_transaction_tags.sql              # 流水标签
+0012_integrity_and_atomicity.sql       # 原子写入、乐观锁、软删除、边界校验
+```
+
+0001–0003 与 iOS 工程 `../FamilyBudget/supabase/migrations` 一致，已共同部署在
+同一个 Supabase 项目上。**新环境按编号顺序执行即可重建整个数据库。**
+
+## 脚本
+
+```bash
+./supabase/query.sh <sql-file>|-   # Management API 执行 SQL（需要 SUPABASE_ACCESS_TOKEN）
+./supabase/deploy.sh <migration.sql>
+./supabase/check_schema.sh         # 用 publishable key 检查表可达
+```
+
+`supabase/.env` 已被 gitignore；模板见 `supabase/.env.example`。
+`SUPABASE_ACCESS_TOKEN` 与 `SUPABASE_SERVICE_ROLE_KEY` 是个人服务端密钥，
+绝不提交，也绝不放进前端。
+
+## 自动化测试
+
+```bash
+./supabase/query.sh supabase/tests/rls_test.sql
+./supabase/query.sh supabase/tests/invite_rpc_test.sql
+```
+
+测试会创建临时用户/家庭并在结束时清理。**在正式库上运行前先确认没有冲突的
+固定测试 UUID**（脚本使用固定 UUID 并先清理旧测试数据）。
+
+## 部署顺序（0012 闸门）
+
+新前端使用 0012 的 RPC；**先执行 0012，再部署前端**。
+
+```bash
+./supabase/deploy.sh supabase/migrations/0012_integrity_and_atomicity.sql
+```
+
+0012 是增量、幂等、单事务的：只新增列/触发器/函数/索引，不改写历史数据。
+执行后旧版前端仍可正常使用（旧客户端直接写表也受新触发器保护）。

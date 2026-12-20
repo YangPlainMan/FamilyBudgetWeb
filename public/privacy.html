@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#FFF7EF" />
+    <title>FamilyBudget · 隐私与数据说明</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 24px 18px 48px;
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC",
+          "Helvetica Neue", Arial, sans-serif;
+        color: #1c1c1e;
+        background: #fff7ef;
+        line-height: 1.7;
+      }
+      main {
+        max-width: 680px;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 24px;
+      }
+      h2 {
+        font-size: 17px;
+        margin-top: 28px;
+      }
+      p,
+      li {
+        font-size: 15px;
+      }
+      a {
+        color: #c94f55;
+      }
+      code {
+        background: #f1e6df;
+        border-radius: 4px;
+        padding: 1px 5px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>FamilyBudget 隐私与数据说明</h1>
+      <p>最后更新：2026-12-20</p>
+
+      <h2>我们保存什么</h2>
+      <ul>
+        <li>账号邮箱与加密后的密码（由 Supabase Auth 处理）；</li>
+        <li>你录入的家庭账本数据：流水、预算、分类、标签、家庭成员与称呼；</li>
+        <li>设备本机的登录凭证、当前家庭选择和 7 天内有效的本机缓存。</li>
+      </ul>
+
+      <h2>数据存放在哪里</h2>
+      <p>
+        数据保存在 Supabase 云端数据库。应用使用公开的 publishable key
+        访问，行级安全策略（RLS）保证只有你所在家庭的活跃成员能读写该家庭的账本。
+        本应用不使用广告 SDK，也不把你的账本数据出售或分享给第三方。
+      </p>
+
+      <h2>你的控制权</h2>
+      <ul>
+        <li>
+          随时在「账户 → 导入 / 导出数据」导出完整 JSON 或 CSV 备份；
+        </li>
+        <li>
+          退出登录会清除本机缓存；云端数据不受影响；
+        </li>
+        <li>
+          需要删除账号与数据时，可通过维护者运行
+          <code>scripts/delete-account.mjs</code> 完成删除（账号、个人资料、
+          名下家庭及关联账本）。家庭账本为共享数据，删除前请先导出备份。
+        </li>
+      </ul>
+
+      <h2>安全</h2>
+      <p>
+        登录使用 Supabase Auth（PKCE 流程）。请妥善保管密码；本应用不会
+        通过邮件或聊天向你索要密码。若发现安全问题，请联系部署本应用的维护者。
+      </p>
+
+      <p><a href="./">返回 FamilyBudget</a></p>
+    </main>
+  </body>
+</html>

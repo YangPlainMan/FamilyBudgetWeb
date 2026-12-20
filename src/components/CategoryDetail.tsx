@@ -1,4 +1,6 @@
+import { useDialogA11y } from '../lib/useDialogA11y'
 import { useEffect, useMemo, useState } from 'react'
+import CategoryGlyph from './CategoryGlyph'
 import { canonicalId, displayName, emojiFor } from '../lib/categories'
 import {
   isBudgetConfigured,
@@ -10,7 +12,6 @@ import {
 import {
   buildCategoryTree,
   categoryDisplayName,
-  categoryIcon,
   categoryPath
 } from '../lib/categoryTree'
 import type { CategoryRollover, CategoryRow } from '../lib/data'
@@ -56,6 +57,7 @@ export default function CategoryDetail({
   onEditTransaction,
   onClose
 }: CategoryDetailProps) {
+  const dialogRef = useDialogA11y(onClose)
   const tree = useMemo(() => buildCategoryTree(categories), [categories])
   const categoryName = budget.category ?? ''
   const categoryRow =
@@ -143,7 +145,7 @@ export default function CategoryDetail({
     annualBudget - projection.spentCents
 
   return (
-    <div className="modal-page">
+    <div className="modal-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="分类明细">
       <div className="modal-header">
         <span className="modal-title">分类明细</span>
         <button className="icon-button" onClick={onClose} aria-label="关闭">
@@ -154,9 +156,11 @@ export default function CategoryDetail({
       <div className="modal-body">
         <section className="panel detail-summary-panel">
           <div className="detail-summary-head">
-            <span className="emoji-bubble large">
-              {categoryRow ? categoryIcon(categoryRow) : emojiFor(categoryName)}
-            </span>
+            {categoryRow ? (
+              <CategoryGlyph row={categoryRow} large />
+            ) : (
+              <CategoryGlyph emoji={emojiFor(categoryName)} large />
+            )}
             <div className="detail-summary-title">
               <h2>
                 {categoryRow
@@ -289,11 +293,13 @@ export default function CategoryDetail({
                         : null
                       const content = (
                         <>
-                          <span className="emoji-bubble">
-                            {row
-                              ? categoryIcon(row)
-                              : emojiFor(transaction.category)}
-                          </span>
+                          {row ? (
+                            <CategoryGlyph row={row} />
+                          ) : (
+                            <CategoryGlyph
+                              emoji={emojiFor(transaction.category)}
+                            />
+                          )}
                           <div className="transaction-main">
                             <span>
                               {transaction.note ||

@@ -68,6 +68,8 @@ export interface TransactionRecord {
   currency: string
   source: string
   createdAt: string
+  /** Optimistic-lock revision; bumped on every server-side update. */
+  version?: number
   /** Household-shared cross-cutting tags; always an array (may be empty). */
   tags: TagRow[]
 }

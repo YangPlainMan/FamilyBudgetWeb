@@ -95,10 +95,22 @@ export const money = (cents: number) => {
 export const moneyWithSign = (cents: number) =>
   `${cents < 0 ? '-' : ''}¥${money(cents)}`
 
+export const MAX_AMOUNT_CENTS = 999_999_999
+
+/**
+ * Parses a user-typed yuan amount into integer cents without float math.
+ * Accepts digits with optional comma grouping and up to 2 decimal places,
+ * rejects negative/NaN/overflow input, and caps at 9,999,999.99.
+ */
 export const centsFromInput = (text: string): number | null => {
   const cleaned = text.replace(/,/g, '').trim()
-  if (!cleaned) return null
-  const value = Number(cleaned)
-  if (!Number.isFinite(value) || value < 0) return null
-  return Math.round(value * 100)
+  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null
+  const [wholeRaw, fraction = ''] = cleaned.split('.')
+  const whole = wholeRaw.replace(/^0+(?=\d)/, '')
+  if (whole.length > 7) return null
+  const cents = Number(whole) * 100 + Number(fraction.padEnd(2, '0'))
+  if (!Number.isSafeInteger(cents) || cents < 0 || cents > MAX_AMOUNT_CENTS) {
+    return null
+  }
+  return cents
 }

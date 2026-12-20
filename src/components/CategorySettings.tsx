@@ -1,4 +1,6 @@
+import { useDialogA11y } from '../lib/useDialogA11y'
 import { useEffect, useMemo, useState } from 'react'
+import CategoryGlyph from './CategoryGlyph'
 import type { CategoryKind } from '../lib/categories'
 import {
   buildCategoryTree,
@@ -57,6 +59,7 @@ export default function CategorySettings({
   onClose,
   onChanged
 }: CategorySettingsProps) {
+  const dialogRef = useDialogA11y(onClose)
   const canManage = role === 'owner' || role === 'admin'
   const [rows, setRows] = useState<CategoryRow[]>(categories)
   const [loading, setLoading] = useState(!categories.length)
@@ -319,7 +322,7 @@ export default function CategorySettings({
 
   if (!canManage) {
     return (
-      <div className="modal-page">
+      <div className="modal-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="分类管理">
         <div className="modal-header">
           <span className="modal-title">分类管理</span>
           <button className="text-button accent" onClick={onClose}>
@@ -334,7 +337,7 @@ export default function CategorySettings({
   }
 
   return (
-    <div className="modal-page">
+    <div className="modal-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="分类管理">
       <div className="modal-header">
         <button className="text-button" onClick={onClose}>
           关闭
@@ -561,9 +564,7 @@ export default function CategorySettings({
                     <div className="legacy-category-list">
                       {leaves.map((leaf) => (
                         <div className="legacy-category-row" key={leaf.id}>
-                          <span className="emoji-bubble">
-                            {categoryIcon(leaf)}
-                          </span>
+                          <CategoryGlyph row={leaf} />
                           <span>{categoryDisplayName(leaf)}</span>
                           <span className="muted small">
                             {leaf.archived_at ? '已归档' : '只读'}
@@ -611,12 +612,7 @@ function CategoryRowControls({
 
   return (
     <div className={`category-manage-row ${isParent ? 'parent' : ''}`}>
-      <span
-        className="emoji-bubble"
-        style={row.color ? { background: row.color } : undefined}
-      >
-        {categoryIcon(row)}
-      </span>
+      <CategoryGlyph row={row} />
       <span className="category-manage-name">
         {categoryDisplayName(row)}
         {row.archived_at ? '（已归档）' : ''}

@@ -105,6 +105,12 @@ vi.mock('../supabase', () => {
         filters.push((row) => row[col] === value)
         return builder
       },
+      is: (col: string, value: any) => {
+        filters.push((row) =>
+          value === null ? row[col] === null || row[col] === undefined : row[col] === value
+        )
+        return builder
+      },
       in: (col: string, values: any[]) => {
         filters.push((row) => values.includes(row[col]))
         return builder
@@ -148,12 +154,110 @@ vi.mock('../supabase', () => {
     return builder
   }
 
+  const rpc = async (name: string, params: any) => {
+    if (name === 'import_transactions_atomic') {
+      const insertedIds: string[] = []
+      for (const row of params.p_transactions ?? []) {
+        if (tableData('transactions').some((existing) => existing.id === row.id)) {
+          continue
+        }
+        tableData('transactions').push({ ...row })
+        insertedIds.push(row.id)
+      }
+      let links = 0
+      for (const link of params.p_tag_links ?? []) {
+        if (!insertedIds.includes(link.transaction_id)) continue
+        const tag = tableData('tags').find(
+          (t) => t.id === link.tag_id && t.household_id === params.p_household_id && !t.archived_at
+        )
+        if (!tag) {
+          return {
+            data: null,
+            error: { message: '导入流水引用了无效或已归档的标签，导入已中止' }
+          }
+        }
+        if (
+          tableData('transaction_tags').some(
+            (l) =>
+              l.transaction_id === link.transaction_id &&
+              l.tag_id === link.tag_id
+          )
+        ) {
+          continue
+        }
+        tableData('transaction_tags').push({ ...link })
+        links += 1
+      }
+      return { data: { inserted: insertedIds.length, tagLinks: links }, error: null }
+    }
+    if (name === 'import_budget_atomic') {
+      const plans = params.p_plans ?? []
+      if (plans.length > 0) {
+        for (const existing of tableData('budget_plans')) {
+          if (existing.household_id === params.p_household_id && existing.active) {
+            existing.active = false
+          }
+        }
+        for (const plan of plans) {
+          const index = tableData('budget_plans').findIndex((row) => row.id === plan.id)
+          if (index >= 0) {
+            tableData('budget_plans')[index] = {
+              ...tableData('budget_plans')[index],
+              ...plan
+            }
+          } else {
+            tableData('budget_plans').push({ ...plan })
+          }
+        }
+      }
+      let periods = 0
+      for (const period of params.p_periods ?? []) {
+        let existing = tableData('budget_periods').find(
+          (row) =>
+            row.household_id === params.p_household_id &&
+            row.kind === period.kind &&
+            row.start_date === period.start_date
+        )
+        if (existing) {
+          state.tables.budget_instances = tableData('budget_instances').filter(
+            (row) => row.period_id !== existing.id
+          )
+        } else {
+          state.seq += 1
+          existing = {
+            id: `period-${state.seq}`,
+            household_id: params.p_household_id,
+            kind: period.kind,
+            start_date: period.start_date,
+            end_date: period.end_date
+          }
+          tableData('budget_periods').push(existing)
+        }
+        for (const budget of period.budgets ?? []) {
+          state.seq += 1
+          tableData('budget_instances').push({
+            id: `budget-instance-${state.seq}`,
+            period_id: existing.id,
+            ...budget
+          })
+        }
+        periods += 1
+      }
+      return {
+        data: { plans: plans.length, periods, budgets: tableData('budget_instances').length },
+        error: null
+      }
+    }
+    return { data: null, error: { message: `unexpected rpc ${name}` } }
+  }
+
   return {
     supabase: {
       from: (table: string) => {
         state.queries.push(table)
         return makeBuilder(table)
-      }
+      },
+      rpc
     }
   }
 })

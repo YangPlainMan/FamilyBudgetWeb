@@ -10,8 +10,8 @@ export default defineConfig(() => {
     plugins: [
       react(),
       VitePWA({
-        registerType: 'autoUpdate',
-        includeAssets: ['icons/icon-180.png'],
+        registerType: 'prompt',
+        includeAssets: ['icons/icon-180.png', 'icons/icon.svg'],
         manifest: {
           name: 'FamilyBudget',
           short_name: 'FamilyBudget',
@@ -36,9 +36,7 @@ export default defineConfig(() => {
         workbox: {
           navigateFallback: 'index.html',
           globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-          cleanupOutdatedCaches: true,
-          clientsClaim: true,
-          skipWaiting: true
+          cleanupOutdatedCaches: true
         }
       })
     ]

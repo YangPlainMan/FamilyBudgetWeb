@@ -15,7 +15,7 @@
 
 ## V1 功能
 
-- 邮箱登录 / 注册 / 退出
+- 邮箱登录 / 注册 / 退出 / 忘记密码（邮件重置，PKCE 流程）
 - 首次登录自动创建家庭
 - 首页预算能量卡、支出/收入汇总、分类预算进度、最近流水
 - 点按预算卡正文进入当月分类统计（柱状图 / 饼图）；
@@ -429,9 +429,15 @@ Safari 打开页面 → 分享 → **添加到主屏幕**。之后从主屏幕�
 ## 测试
 
 ```bash
-npm run build
-npm test
+npm run check                      # tsc --noEmit + vitest run
 BASE_PATH=/FamilyBudgetWeb/ npm run build
+```
+
+数据库测试（Management API，需要 `supabase/.env` 中的 `SUPABASE_ACCESS_TOKEN`）：
+
+```bash
+./supabase/query.sh supabase/tests/rls_test.sql
+./supabase/query.sh supabase/tests/invite_rpc_test.sql
 ```
 
 本轮「流水标签」实际执行：
@@ -495,6 +501,25 @@ CSV 导出与再导入回环、分类预算内部滑动、
 
 - 离线编辑与 outbox
 - Web Push 预算提醒
+
+## 可靠性与发布工程（2026-12-20）
+
+- 数据库迁移已补齐基线：`supabase/migrations/0001`–`0012` 可从零重建（说明见
+  `supabase/README.md`）；
+- 写入改为原子 RPC（`0012_integrity_and_atomicity.sql`）：流水 + 标签同事务；
+  导入的流水/标签/预算在单事务内完成；更新带乐观锁（`version`），并发修改会提示
+  刷新；删除改为软删除并支持 10 秒内撤销；
+- `0012` 是新的部署闸门：**先执行 0012，再部署前端**；旧前端在 0012 之后仍可用；
+- 服务端校验金额 0.01–9,999,999.99、备注 ≤2000 字、标签 ≤5 个且同家庭/未归档；
+- GitHub Actions `ci.yml` 在 push/PR 上跑 `npm run check`（tsc + vitest）、
+  `git diff --check` 与生产构建；`deploy.yml` 部署前也跑 `npm test`；
+- 每日加密备份工作流 `.github/workflows/backup.yml` + `scripts/backup.mjs`
+  （校验和与行数核对）/ `scripts/restore-backup.mjs`，恢复步骤见 `docs/BACKUP.md`；
+- 登录页新增隐私与数据说明 `public/privacy.html`；账号/数据删除脚本
+  `scripts/delete-account.mjs`；
+- UI：顶层 Error Boundary、离线状态横幅、删除撤销 toast、模态页对话框语义
+  （role=dialog / 焦点陷阱 / Esc / 焦点返回）、减少动效支持、对比度调整；
+- PWA 更新模式改为 `prompt`，与页面顶部「发现新版本 → 立即更新」横幅一致。
 
 数据库迁移：
 

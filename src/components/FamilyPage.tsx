@@ -1,3 +1,4 @@
+import { useDialogA11y } from '../lib/useDialogA11y'
 import { useEffect, useState } from 'react'
 import {
   acceptHouseholdInvite,
@@ -54,6 +55,7 @@ export default function FamilyPage({
   onNameSaved,
   onHouseholdRenamed
 }: FamilyPageProps) {
+  const dialogRef = useDialogA11y(onClose)
   const isOwner = role === 'owner'
   const canManage = isOwner || role === 'admin'
   const [busy, setBusy] = useState(false)
@@ -190,7 +192,7 @@ export default function FamilyPage({
   }
 
   return (
-    <div className="modal-page">
+    <div className="modal-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="家庭与成员">
       <div className="modal-header">
         <span className="modal-title">家庭</span>
         <button className="icon-button" onClick={onClose} aria-label="关闭">

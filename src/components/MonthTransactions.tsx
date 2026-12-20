@@ -1,8 +1,9 @@
+import { useDialogA11y } from '../lib/useDialogA11y'
 import { useEffect, useMemo, useRef, useState, type TouchEvent } from 'react'
+import CategoryGlyph from './CategoryGlyph'
 import { displayName, emojiFor } from '../lib/categories'
 import {
   buildCategoryTree,
-  categoryIcon,
   categoryPath
 } from '../lib/categoryTree'
 import type { TransactionRecord } from '../lib/budget'
@@ -62,6 +63,7 @@ export default function MonthTransactions({
   onRetry,
   onClose
 }: MonthTransactionsProps) {
+  const dialogRef = useDialogA11y(onClose)
   const isExpense = type === 'expense'
   const tree = useMemo(
     () => buildCategoryTree(data?.categories ?? []),
@@ -150,6 +152,10 @@ export default function MonthTransactions({
 
   return (
     <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="收支明细"
       className="modal-page tx-detail"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
@@ -317,11 +323,13 @@ export default function MonthTransactions({
                             : null
                           const content = (
                             <>
-                              <span className="emoji-bubble">
-                                {row
-                                  ? categoryIcon(row)
-                                  : emojiFor(transaction.category)}
-                              </span>
+                              {row ? (
+                                <CategoryGlyph row={row} />
+                              ) : (
+                                <CategoryGlyph
+                                  emoji={emojiFor(transaction.category)}
+                                />
+                              )}
                               <div className="transaction-main">
                                 <span>
                                   {transaction.note ||

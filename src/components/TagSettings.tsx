@@ -1,3 +1,4 @@
+import { useDialogA11y } from '../lib/useDialogA11y'
 import { useEffect, useMemo, useState } from 'react'
 import {
   COLOR_PRESETS,
@@ -55,6 +56,7 @@ export default function TagSettings({
   onClose,
   onChanged
 }: TagSettingsProps) {
+  const dialogRef = useDialogA11y(onClose)
   const canManage = role === 'owner' || role === 'admin'
   const [rows, setRows] = useState<TagRow[]>(tags)
   const [loading, setLoading] = useState(tags.length === 0)
@@ -250,7 +252,7 @@ export default function TagSettings({
 
   if (!canManage) {
     return (
-      <div className="modal-page">
+      <div className="modal-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="标签管理">
         <div className="modal-header">
           <span className="modal-title">标签管理</span>
           <button className="text-button accent" onClick={onClose}>
@@ -348,7 +350,7 @@ export default function TagSettings({
   )
 
   return (
-    <div className="modal-page">
+    <div className="modal-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="标签管理">
       <div className="modal-header">
         <button className="text-button" onClick={onClose}>
           关闭

@@ -1,4 +1,6 @@
+import { useDialogA11y } from '../lib/useDialogA11y'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import CategoryGlyph from './CategoryGlyph'
 import type { CategoryKind } from '../lib/categories'
 import type { CategoryRow, TagRow } from '../lib/data'
 import type {
@@ -17,7 +19,6 @@ import {
 import {
   buildCategoryTree,
   categoryDisplayName,
-  categoryIcon,
   categoryPath,
   initialCategorySelection,
   isDefaultCollapsedCategory,
@@ -76,6 +77,7 @@ export default function TransactionForm({
   onDelete,
   onClose
 }: TransactionFormProps) {
+  const dialogRef = useDialogA11y(onClose)
   const tree = useMemo(() => buildCategoryTree(categories), [categories])
   const [type, setType] = useState<TransactionType>(initial?.type ?? 'expense')
   const [amount, setAmount] = useState(
@@ -288,7 +290,7 @@ export default function TransactionForm({
   }
 
   return (
-    <div className="modal-page edit-page">
+    <div className="modal-page edit-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="记一笔 / 编辑流水">
       <div className="modal-header">
         <button className="text-button" onClick={onClose}>
           取消
@@ -442,7 +444,7 @@ export default function TransactionForm({
                     aria-expanded={expanded}
                     onClick={() => toggleGroup(group.parent.id)}
                   >
-                    <span aria-hidden="true">{categoryIcon(group.parent)}</span>
+                    <CategoryGlyph row={group.parent} inline />
                     <span>{categoryDisplayName(group.parent)}</span>
                     <span className="picker-collapse-hint">
                       {expanded ? '收起' : `展开 ${group.leaves.length} 项`}
@@ -450,7 +452,7 @@ export default function TransactionForm({
                   </button>
                 ) : (
                   <span className="picker-heading">
-                    <span aria-hidden="true">{categoryIcon(group.parent)}</span>{' '}
+                    <CategoryGlyph row={group.parent} inline />{' '}
                     {categoryDisplayName(group.parent)}
                   </span>
                 )}
@@ -484,6 +486,7 @@ export default function TransactionForm({
             <span className="currency">¥</span>
             <input
               inputMode="decimal"
+              maxLength={12}
               value={amount}
               onChange={(event) => setAmount(event.target.value)}
               placeholder="金额"
@@ -503,6 +506,7 @@ export default function TransactionForm({
             <label>备注</label>
             <input
               value={note}
+              maxLength={2000}
               onChange={(event) => setNote(event.target.value)}
               placeholder="可选"
             />
@@ -585,12 +589,7 @@ function CategoryTile({
         }
       }}
     >
-      <span
-        className="emoji-bubble large"
-        style={{ background: row.color || '#E8E8D8' }}
-      >
-        {categoryIcon(row)}
-      </span>
+      <CategoryGlyph row={row} large />
       <span className="category-tile-name">
         {categoryDisplayName(row)}
       </span>

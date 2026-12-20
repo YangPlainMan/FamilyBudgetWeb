@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 
+type Mode = 'signin' | 'signup' | 'forgot'
+
 export default function Login() {
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin')
+  const [mode, setMode] = useState<Mode>('signin')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -22,6 +24,7 @@ export default function Login() {
   }, [])
 
   const redirectTo = new URL(import.meta.env.BASE_URL, window.location.origin).toString()
+  const privacyHref = `${import.meta.env.BASE_URL}privacy.html`
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -30,6 +33,17 @@ export default function Login() {
     setMessage(null)
 
     try {
+      if (mode === 'forgot') {
+        const { error: resetError } = await supabase.auth.resetPasswordForEmail(
+          email.trim(),
+          { redirectTo }
+        )
+        if (resetError) throw resetError
+        setMessage(
+          '如果该邮箱已注册，重置密码邮件会在几分钟内送达。请点击邮件里的链接设置新密码。'
+        )
+        return
+      }
       if (mode === 'signin') {
         const { error: signInError } = await supabase.auth.signInWithPassword({
           email: email.trim(),
@@ -66,22 +80,30 @@ export default function Login() {
         <h1>FamilyBudget</h1>
         <p className="login-subtitle">家庭预算记账 · 云端同步 · 无需安装</p>
 
-        <div className="segmented">
-          <button
-            type="button"
-            className={mode === 'signin' ? 'active' : ''}
-            onClick={() => setMode('signin')}
-          >
-            登录
-          </button>
-          <button
-            type="button"
-            className={mode === 'signup' ? 'active' : ''}
-            onClick={() => setMode('signup')}
-          >
-            注册
-          </button>
-        </div>
+        {mode !== 'forgot' && (
+          <div className="segmented" role="tablist" aria-label="登录或注册">
+            <button
+              type="button"
+              className={mode === 'signin' ? 'active' : ''}
+              aria-pressed={mode === 'signin'}
+              onClick={() => setMode('signin')}
+            >
+              登录
+            </button>
+            <button
+              type="button"
+              className={mode === 'signup' ? 'active' : ''}
+              aria-pressed={mode === 'signup'}
+              onClick={() => setMode('signup')}
+            >
+              注册
+            </button>
+          </div>
+        )}
+
+        {mode === 'forgot' && (
+          <p className="login-subtitle">输入注册邮箱，我们会发送重置密码链接。</p>
+        )}
 
         <form onSubmit={submit} className="login-form">
           <label>
@@ -94,28 +116,75 @@ export default function Login() {
               required
             />
           </label>
-          <label>
-            密码
-            <input
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-              minLength={6}
-              required
-            />
-          </label>
+          {mode !== 'forgot' && (
+            <label>
+              密码
+              <input
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                minLength={mode === 'signup' ? 8 : undefined}
+                required
+              />
+            </label>
+          )}
+          {mode === 'signup' && (
+            <p className="muted small">密码至少 8 位，建议混合字母和数字。</p>
+          )}
 
-          {error && <div className="alert error">{error}</div>}
-          {message && <div className="alert success">{message}</div>}
+          {error && (
+            <div className="alert error" role="alert">
+              {error}
+            </div>
+          )}
+          {message && (
+            <div className="alert success" role="status">
+              {message}
+            </div>
+          )}
 
           <button className="primary-button" type="submit" disabled={busy}>
-            {busy ? '请稍候…' : mode === 'signin' ? '登录' : '创建账户'}
+            {busy
+              ? '请稍候…'
+              : mode === 'signin'
+                ? '登录'
+                : mode === 'signup'
+                  ? '创建账户'
+                  : '发送重置邮件'}
           </button>
         </form>
 
+        {mode === 'forgot' ? (
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              setMode('signin')
+              setError(null)
+              setMessage(null)
+            }}
+          >
+            返回登录
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              setMode('forgot')
+              setError(null)
+              setMessage(null)
+            }}
+          >
+            忘记密码？
+          </button>
+        )}
+
         <p className="login-foot">
           数据保存在 Supabase 云端，登录后可在手机和电脑同时使用。
+          <br />
+          <a href={privacyHref}>隐私与数据说明</a>
         </p>
       </div>
     </div>

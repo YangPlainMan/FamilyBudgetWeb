@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import CategoryGlyph from './CategoryGlyph'
 import { displayName, emojiFor } from '../lib/categories'
 import { money, moneyWithSign } from '../lib/date'
 
@@ -14,6 +15,7 @@ export interface SpendingItem {
   cents: number
   emoji?: string
   color?: string
+  row?: import('../lib/data').CategoryRow | null
   children?: SpendingChild[]
 }
 
@@ -62,12 +64,16 @@ export const SpendingBarChart = ({
       return (
         <div className="bar-group" key={item.name}>
           <div className="bar-row">
-            <span
-              className="emoji-bubble"
-              style={item.color ? { background: item.color } : undefined}
-            >
-              {item.emoji ?? emojiFor(item.name)}
-            </span>
+            {item.row ? (
+              <CategoryGlyph row={item.row} />
+            ) : (
+              <span
+                className="emoji-bubble"
+                style={item.color ? { background: item.color } : undefined}
+              >
+                {item.emoji ?? emojiFor(item.name)}
+              </span>
+            )}
             <span className="bar-label">
               {item.label ?? displayName(item.name)}
             </span>

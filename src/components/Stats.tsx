@@ -1,3 +1,4 @@
+import { useDialogA11y } from '../lib/useDialogA11y'
 import { useMemo, useState } from 'react'
 import {
   buildCategoryTree,
@@ -24,6 +25,7 @@ export default function Stats({
   title,
   onClose
 }: StatsProps) {
+  const dialogRef = useDialogA11y(onClose)
   const [mode, setMode] = useState<'category' | 'tag'>('category')
   const [chart, setChart] = useState<'bar' | 'pie'>('bar')
   const tree = useMemo(() => buildCategoryTree(categories), [categories])
@@ -39,6 +41,9 @@ export default function Stats({
           cents: item.cents,
           emoji: item.emoji,
           color: item.color,
+          row: item.categoryId
+            ? tree.byId.get(item.categoryId) ?? null
+            : null,
           children: item.children.map((child) => ({
             categoryId: child.categoryId,
             label: child.label,
@@ -58,7 +63,7 @@ export default function Stats({
   )
 
   return (
-    <div className="modal-page">
+    <div className="modal-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="分类统计">
       <div className="modal-header">
         <span className="modal-title">{title}</span>
         <button className="icon-button" onClick={onClose} aria-label="关闭">

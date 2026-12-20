@@ -11,10 +11,10 @@ export const supabase = createClient(
     auth: {
       persistSession: true,
       autoRefreshToken: true,
-      // Confirmation emails redirect back with tokens in the URL hash.
-      // Let the client consume them and establish the session automatically.
+      // Confirmation / recovery emails redirect back with a short-lived code
+      // (PKCE). Let the client exchange it and establish the session.
       detectSessionInUrl: true,
-      flowType: 'implicit'
+      flowType: 'pkce'
     }
   }
 )

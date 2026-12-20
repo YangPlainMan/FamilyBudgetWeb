@@ -1,3 +1,4 @@
+import { useDialogA11y } from '../lib/useDialogA11y'
 import { useRef, useState } from 'react'
 import {
   exportArchive,
@@ -41,6 +42,7 @@ export default function DataPage({
   onClose,
   onImported
 }: DataPageProps) {
+  const dialogRef = useDialogA11y(onClose)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const csvInputRef = useRef<HTMLInputElement | null>(null)
   const [busy, setBusy] = useState(false)
@@ -151,7 +153,7 @@ export default function DataPage({
   }
 
   return (
-    <div className="modal-page">
+    <div className="modal-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="导入 / 导出数据">
       <div className="modal-header">
         <span className="modal-title">导入 / 导出数据</span>
         <button className="text-button accent" onClick={onClose}>

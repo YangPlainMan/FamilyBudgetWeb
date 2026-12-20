@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFF9F2"/>
+      <stop offset="0.55" stop-color="#FFEFE7"/>
+      <stop offset="1" stop-color="#FFDED4"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="0.82" cy="0.12" r="0.55">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="0.18" cy="0.92" r="0.55">
+      <stop offset="0" stop-color="#FFB9A8" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#FFB9A8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.98"/>
+      <stop offset="1" stop-color="#FFF6F0" stop-opacity="0.92"/>
+    </linearGradient>
+    <linearGradient id="coral" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F4948B"/>
+      <stop offset="1" stop-color="#E45D68"/>
+    </linearGradient>
+    <filter id="tileShadow" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#B65057" flood-opacity="0.20"/>
+    </filter>
+    <filter id="softShadow" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="5" stdDeviation="5" flood-color="#B65057" flood-opacity="0.18"/>
+    </filter>
+  </defs>
+
+  <!-- Full-bleed background for maskable icons -->
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <rect width="512" height="512" fill="url(#glow1)"/>
+  <rect width="512" height="512" fill="url(#glow2)"/>
+
+  <!-- Decorative outer arcs kept inside full bleed but outside maskable-safe content -->
+  <circle cx="256" cy="256" r="190" fill="none" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="2"/>
+  <circle cx="256" cy="256" r="208" fill="none" stroke="#FFFFFF" stroke-opacity="0.30" stroke-width="1.5"/>
+
+  <!-- Central soft squircle tile (within the 80% maskable safe circle) -->
+  <g filter="url(#tileShadow)">
+    <rect x="114" y="114" width="284" height="284" rx="88" fill="url(#tile)"/>
+  </g>
+  <rect x="115.5" y="115.5" width="281" height="281" rx="86.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.9" stroke-width="2.5"/>
+
+  <!-- Progress ring -->
+  <g transform="rotate(-90 256 256)">
+    <circle cx="256" cy="256" r="76" fill="none" stroke="#FFE3DB" stroke-width="23"/>
+    <circle cx="256" cy="256" r="76" fill="none" stroke="url(#coral)" stroke-width="23"
+            stroke-linecap="round" stroke-dasharray="352 478" filter="url(#softShadow)"/>
+  </g>
+
+  <!-- Yen symbol -->
+  <text x="256" y="262" text-anchor="middle" dominant-baseline="central"
+        font-family="-apple-system, 'SF Pro Display', 'Helvetica Neue', 'PingFang SC', Arial, sans-serif"
+        font-size="118" font-weight="800" letter-spacing="-4" fill="#3D2B25">¥</text>
+
+  <!-- Small warm accent dot at the ring gap -->
+  <circle cx="335" cy="177" r="10" fill="#FFD37A"/>
+  <circle cx="335" cy="177" r="10" fill="none" stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="2"/>
+</svg>

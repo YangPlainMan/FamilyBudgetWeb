@@ -4,7 +4,7 @@
   --card: rgba(255, 255, 255, 0.82);
   --card-solid: #ffffff;
   --text: #1c1c1e;
-  --muted: #8a8a8e;
+  --muted: #63636a;
   --faint: #b5b5ba;
   --coral: #e4676b;
   --coral-soft: #f3c6c2;
@@ -241,18 +241,57 @@ p {
 .emoji-bubble {
   width: 34px;
   height: 34px;
-  border-radius: 50%;
+  border-radius: 11px;
   background: var(--coral-soft);
   display: grid;
   place-items: center;
   font-size: 17px;
   flex: 0 0 auto;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    0 2px 8px rgba(150, 90, 80, 0.1);
 }
 
 .emoji-bubble.large {
   width: 54px;
   height: 54px;
+  border-radius: 17px;
   font-size: 26px;
+}
+
+.emoji-bubble svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+
+.emoji-bubble.large svg {
+  width: 30px;
+  height: 30px;
+}
+
+.category-glyph {
+  color: #4a3228;
+}
+
+.category-glyph-inline {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--coral-soft);
+  display: inline-grid;
+  place-items: center;
+  vertical-align: -4px;
+  margin-right: 4px;
+  color: #4a3228;
+  flex: 0 0 auto;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.category-glyph-inline svg {
+  width: 14px;
+  height: 14px;
+  display: block;
 }
 
 /* ---------- login ---------- */
@@ -2412,5 +2451,72 @@ button.budget-category-toggle {
 
   .tag-select-chip .tag-chip-name {
     max-width: 130px;
+  }
+}
+
+
+/* ---------- accessibility & status banners ---------- */
+
+:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: 2px;
+}
+
+.modal-page:focus {
+  outline: none;
+}
+
+.login-foot a {
+  color: var(--coral);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.offline-banner {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  padding: 10px 14px;
+  background: #fff2cc;
+  color: #6b4e00;
+  font-size: 13px;
+  text-align: center;
+  border-bottom: 1px solid #f0dca0;
+}
+
+.undo-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(84px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: rgba(28, 28, 30, 0.92);
+  color: #fff;
+  font-size: 14px;
+  box-shadow: var(--shadow);
+}
+
+.undo-toast button {
+  border: 0;
+  background: transparent;
+  color: #ffd60a;
+  font-weight: 700;
+  min-height: 32px;
+  padding: 4px 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

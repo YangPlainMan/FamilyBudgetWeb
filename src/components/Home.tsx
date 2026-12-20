@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import CategoryGlyph from './CategoryGlyph'
 import {
   categoryBudgets as categoryBudgetList,
   categoryKey,
@@ -15,7 +16,6 @@ import {
   buildCategoryTree,
   categoryDisplayName,
   categoryGroupHasData,
-  categoryIcon,
   categoryPath,
   childrenOf,
   isDefaultCollapsedCategory,
@@ -471,7 +471,11 @@ export default function Home({
               <div className="category-budget-group" key={group.parent?.id ?? group.label}>
                 <div className="category-budget-parent">
                   <span>
-                    {group.parent ? categoryIcon(group.parent) : '🏷️'}{' '}
+                    {group.parent ? (
+                      <CategoryGlyph row={group.parent} inline />
+                    ) : (
+                      <span aria-hidden="true">🏷️</span>
+                    )}{' '}
                     {group.label}
                     {group.parent && isLegacyParent(group.parent)
                       ? '（历史）'
@@ -507,11 +511,11 @@ export default function Home({
                           : displayName(budget.category ?? '')
                       }明细`}
                     >
-                      <span className="emoji-bubble">
-                        {category
-                          ? categoryIcon(category)
-                          : emojiFor(budget.category ?? '')}
-                      </span>
+                      {category ? (
+                        <CategoryGlyph row={category} />
+                      ) : (
+                        <CategoryGlyph emoji={emojiFor(budget.category ?? '')} />
+                      )}
                       <div className="category-budget-body">
                         <div className="category-budget-line">
                           <span>
@@ -593,11 +597,11 @@ export default function Home({
                       : null
                     const content = (
                       <>
-                        <span className="emoji-bubble">
-                          {categoryRow
-                            ? categoryIcon(categoryRow)
-                            : emojiFor(transaction.category)}
-                        </span>
+                        {categoryRow ? (
+                          <CategoryGlyph row={categoryRow} />
+                        ) : (
+                          <CategoryGlyph emoji={emojiFor(transaction.category)} />
+                        )}
                         <div className="transaction-main">
                           <span>
                             {categoryRow

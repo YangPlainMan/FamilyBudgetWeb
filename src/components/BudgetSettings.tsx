@@ -1,9 +1,10 @@
+import { useDialogA11y } from '../lib/useDialogA11y'
 import { useEffect, useMemo, useState } from 'react'
+import CategoryGlyph from './CategoryGlyph'
 import { canonicalId } from '../lib/categories'
 import {
   buildCategoryTree,
   categoryDisplayName,
-  categoryIcon,
   isArchivedCategory,
   isDefaultCollapsedCategory,
   isLegacyLeaf,
@@ -49,6 +50,7 @@ export default function BudgetSettings({
   onClose,
   onSaved
 }: BudgetSettingsProps) {
+  const dialogRef = useDialogA11y(onClose)
   const tree = useMemo(() => buildCategoryTree(categories), [categories])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -276,7 +278,7 @@ export default function BudgetSettings({
   }
 
   return (
-    <div className="modal-page">
+    <div className="modal-page" ref={dialogRef} role="dialog" aria-modal="true" aria-label="预算设置">
       <div className="modal-header">
         <button className="text-button" onClick={onClose}>
           取消
@@ -411,7 +413,7 @@ export default function BudgetSettings({
                       onClick={() => toggleGroup(group.parent!.id)}
                     >
                       <span>
-                        {categoryIcon(group.parent)} {group.label}
+                        <CategoryGlyph row={group.parent} inline /> {group.label}
                         {group.legacy ? '（历史）' : ''}
                       </span>
                       <span className="muted small">
@@ -422,7 +424,11 @@ export default function BudgetSettings({
                   ) : (
                     <div className="budget-category-parent">
                       <span>
-                        {group.parent ? categoryIcon(group.parent) : '🏷️'}{' '}
+                        {group.parent ? (
+                          <CategoryGlyph row={group.parent} inline />
+                        ) : (
+                          <span aria-hidden="true">🏷️</span>
+                        )}{' '}
                         {group.label}
                         {group.legacy ? '（历史）' : ''}
                       </span>
@@ -436,12 +442,7 @@ export default function BudgetSettings({
                     const editable = editableIds.has(leaf.id)
                     return (
                       <div className="budget-category-row" key={leaf.id}>
-                        <span
-                          className="emoji-bubble"
-                          style={leaf.color ? { background: leaf.color } : undefined}
-                        >
-                          {categoryIcon(leaf)}
-                        </span>
+                        <CategoryGlyph row={leaf} />
                         <span className="budget-category-name">
                           {categoryDisplayName(leaf)}
                           {leaf.archived_at ? '（已归档）' : ''}

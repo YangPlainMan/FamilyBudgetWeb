@@ -15,6 +15,7 @@ import Login from './components/Login'
 import Home from './components/Home'
 import AddTransaction from './components/AddTransaction'
 import AccountMenu from './components/AccountMenu'
+import ResetPassword from './components/ResetPassword'
 import EditTransaction from './components/EditTransaction'
 import CategoryDetail from './components/CategoryDetail'
 import MonthTransactions from './components/MonthTransactions'
@@ -40,6 +41,7 @@ import {
   loadMembers,
   loadMemberships,
   loadMonth,
+  restoreTransaction,
   settingsFromHousehold,
   updateTransaction,
   type CategoryRow,
@@ -107,6 +109,16 @@ const roleText = (role: HouseholdRole) => {
   }
 }
 
+const recoveryLinkPresent = (): boolean => {
+  if (typeof window === 'undefined') return false
+  const query = new URLSearchParams(window.location.search)
+  if (query.get('type') === 'recovery') return true
+  const rawHash = window.location.hash.startsWith('#')
+    ? window.location.hash.slice(1)
+    : ''
+  return new URLSearchParams(rawHash).get('type') === 'recovery'
+}
+
 const inviteFromLocation = (): string | null => {
   if (typeof window === 'undefined') return null
   const token = new URLSearchParams(window.location.search).get('invite')
@@ -137,6 +149,12 @@ export default function App() {
   const [editing, setEditing] = useState<TransactionRecord | null>(null)
   const [categoryDetail, setCategoryDetail] = useState<Budget | null>(null)
   const [detail, setDetail] = useState<DetailState | null>(null)
+  const [recovery, setRecovery] = useState(false)
+  const [online, setOnline] = useState(
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  )
+  const [undoDelete, setUndoDelete] = useState<{ id: string } | null>(null)
+  const recoveryLink = useRef(recoveryLinkPresent())
   const [pendingInvite, setPendingInvite] = useState<string | null>(
     inviteFromLocation
   )
@@ -206,16 +224,33 @@ export default function App() {
   }, [session?.user.id, household?.id])
 
   useEffect(() => {
-    // Remove access/refresh tokens from the address bar after the confirmation
+    // Remove one-time auth codes / tokens from the address bar once the
     // redirect has been consumed. Error hashes are kept for the login screen.
-    if (session && window.location.hash.includes('access_token')) {
-      window.history.replaceState(
-        null,
-        '',
-        window.location.pathname + window.location.search
-      )
+    if (!session) return
+    const hash = window.location.hash
+    const params = new URLSearchParams(window.location.search)
+    let changed = false
+    if (hash.includes('access_token') || hash.includes('type=recovery')) {
+      changed = true
     }
-  }, [session])
+    if (params.has('code')) {
+      params.delete('code')
+      changed = true
+    }
+    if (params.get('type') === 'recovery') {
+      params.delete('type')
+      changed = true
+    }
+    if (!changed) return
+    const search = params.toString()
+    window.history.replaceState(
+      null,
+      '',
+      window.location.pathname +
+        (search ? `?${search}` : '') +
+        (hash.includes('error') ? hash : '')
+    )
+  }, [session, recovery])
 
   useEffect(() => {
     const check = () => {
@@ -262,12 +297,22 @@ export default function App() {
     let mounted = true
     supabase.auth.getSession().then(({ data: authData }) => {
       if (!mounted) return
+      if (authData.session && recoveryLink.current) {
+        setRecovery(true)
+        recoveryLink.current = false
+      }
       setSession(authData.session)
       setReady(true)
     })
 
     const { data: subscription } = supabase.auth.onAuthStateChange(
-      (_event, nextSession) => {
+      (event, nextSession) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          setRecovery(true)
+        } else if (nextSession && recoveryLink.current) {
+          setRecovery(true)
+          recoveryLink.current = false
+        }
         setSession(nextSession)
         if (nextSession && window.location.hash.includes('access_token')) {
           window.history.replaceState(
@@ -510,6 +555,26 @@ export default function App() {
     },
     []
   )
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setOnline(true)
+      void refresh(selectedRef.current)
+    }
+    const handleOffline = () => setOnline(false)
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
+  }, [refresh])
+
+  useEffect(() => {
+    if (!undoDelete) return
+    const timer = window.setTimeout(() => setUndoDelete(null), 10_000)
+    return () => window.clearTimeout(timer)
+  }, [undoDelete])
 
   useEffect(() => {
     if (household) void refresh(selected)
@@ -801,7 +866,8 @@ export default function App() {
       { ...input, occurredAt },
       categories,
       current.categoryId,
-      data?.tags ?? []
+      data?.tags ?? [],
+      current.version
     )
     await refresh(selected)
     const detailAnchor = detailAnchorRef.current
@@ -821,6 +887,23 @@ export default function App() {
       await loadDetailMonth(detailAnchor, { silent: true })
     }
     setEditing(null)
+    setUndoDelete({ id: current.id })
+  }
+
+  const handleUndoDelete = async () => {
+    const target = undoDelete
+    if (!target) return
+    setUndoDelete(null)
+    try {
+      await restoreTransaction(target.id)
+      await refresh(selected)
+      const detailAnchor = detailAnchorRef.current
+      if (detailAnchor) {
+        await loadDetailMonth(detailAnchor, { silent: true })
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
   }
 
   const openBudget = () => {
@@ -928,6 +1011,7 @@ export default function App() {
     intendedPeriod.current = null
     setData(null)
     dataHouseholdRef.current = null
+    setUndoDelete(null)
   }
 
   if (!ready) {
@@ -936,6 +1020,19 @@ export default function App() {
 
   if (!session) {
     return <Login />
+  }
+
+  if (recovery) {
+    return (
+      <ResetPassword
+        email={session.user.email ?? ''}
+        onDone={() => setRecovery(false)}
+        onCancel={async () => {
+          setRecovery(false)
+          await supabase.auth.signOut()
+        }}
+      />
+    )
   }
 
   if (!household || !data) {
@@ -957,6 +1054,11 @@ export default function App() {
 
   return (
     <div className="app">
+      {!online && (
+        <div className="offline-banner" role="status">
+          当前处于离线状态，显示的是本机缓存；恢复网络后会自动刷新。
+        </div>
+      )}
       {needRefresh && (
         <div className="update-banner">
           <span>发现新版本</span>
@@ -1191,6 +1293,15 @@ export default function App() {
             onHouseholdRenamed={handleHouseholdRenamed}
           />
         </Suspense>
+      )}
+
+      {undoDelete && (
+        <div className="undo-toast" role="status" aria-live="polite">
+          <span>已删除流水</span>
+          <button type="button" onClick={() => void handleUndoDelete()}>
+            撤销
+          </button>
+        </div>
       )}
 
       {loading && <div className="busy-dot" />}

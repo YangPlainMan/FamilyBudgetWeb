@@ -831,9 +831,10 @@ const loadTransactions = async (
   const { data, error } = await supabase
     .from('transactions')
     .select(
-      'id, occurred_at, occurred_on, type, amount_cents, category_id, created_by, note, created_at, categories(name)'
+      'id, occurred_at, occurred_on, type, amount_cents, category_id, created_by, note, created_at, version, categories(name)'
     )
     .eq('household_id', householdId)
+    .is('deleted_at', null)
     .gte('occurred_on', isoDate(start))
     .lt('occurred_on', isoDate(end))
     .order('occurred_on', { ascending: false })
@@ -857,6 +858,7 @@ const loadTransactions = async (
       currency: 'CNY',
       source: 'web',
       createdAt: row.created_at,
+      version: typeof row.version === 'number' ? row.version : Number(row.version ?? 1),
       tags: []
     }
   })
@@ -1163,38 +1165,19 @@ export const addTransaction = async (
       ? isoDateTime(new Date())
       : isoDateTime(new Date(`${isoDate(input.occurredOn)}T12:00:00`))
 
-  const { data, error } = await supabase
-    .from('transactions')
-    .insert({
-      household_id: household.id,
-      created_by: userId,
-      type: input.type,
-      amount_cents: input.amountCents,
-      category_id: input.categoryId,
-      occurred_at: occurredAt,
-      occurred_on: isoDate(input.occurredOn),
-      note: input.note,
-      visibility: 'household'
-    })
-    .select('id')
-    .single()
+  // Single atomic RPC: the transaction row and its tag links commit or roll
+  // back together (0012_integrity_and_atomicity.sql).
+  const { error } = await supabase.rpc('create_transaction_with_tags', {
+    p_household_id: household.id,
+    p_type: input.type,
+    p_amount_cents: input.amountCents,
+    p_category_id: input.categoryId,
+    p_occurred_at: occurredAt,
+    p_occurred_on: isoDate(input.occurredOn),
+    p_note: input.note,
+    p_tag_ids: selectedTags.map((tag) => tag.id)
+  })
   if (error) throw new Error(errorMessage(error))
-  const transactionId = (data as { id?: string } | null)?.id
-  if (!transactionId) throw new Error('云端没有返回流水 ID')
-
-  if (selectedTags.length > 0) {
-    const { error: tagError } = await supabase
-      .from('transaction_tags')
-      .insert(
-        selectedTags.map((tag) => ({
-          transaction_id: transactionId,
-          tag_id: tag.id
-        }))
-      )
-    if (tagError) {
-      throw new Error(`流水已保存，但标签保存失败：${errorMessage(tagError)}`)
-    }
-  }
 }
 
 export const updateTransaction = async (
@@ -1203,7 +1186,8 @@ export const updateTransaction = async (
   input: TransactionInput & { occurredAt: string },
   categories: CategoryRow[],
   originalCategoryId?: string | null,
-  tags: TagRow[] = []
+  tags: TagRow[] = [],
+  expectedVersion?: number
 ): Promise<void> => {
   const kind = categoryKindForType(input.type)
   validateCategorySelection(categories, input.categoryId, kind, householdId, {
@@ -1214,79 +1198,53 @@ export const updateTransaction = async (
     )
   })
 
-  const tagsChanged = input.tagIds !== undefined
-  let currentTagIds: string[] = []
-  let selectedTags: TagRow[] = []
-  if (tagsChanged) {
+  // p_tag_ids = null keeps existing tag links; an array (even empty)
+  // replaces them. The server validates archived-tag retention atomically.
+  let tagIds: string[] | null = null
+  if (input.tagIds !== undefined) {
     const { data: linkRows, error: linkError } = await supabase
       .from('transaction_tags')
       .select('tag_id')
       .eq('transaction_id', transactionId)
     if (linkError) throw new Error(errorMessage(linkError))
-    currentTagIds = ((linkRows ?? []) as any[])
+    const currentTagIds = ((linkRows ?? []) as any[])
       .map((row) => row.tag_id)
       .filter((value): value is string => typeof value === 'string')
-    selectedTags = validateTagIdsForTransaction(
+    const selectedTags = validateTagIdsForTransaction(
       tags,
-      input.tagIds ?? [],
+      input.tagIds,
       { householdId, existingTagIds: currentTagIds }
     )
+    tagIds = selectedTags.map((tag) => tag.id)
   }
 
-  const { data, error } = await supabase
-    .from('transactions')
-    .update({
-      type: input.type,
-      amount_cents: input.amountCents,
-      category_id: input.categoryId,
-      occurred_at: input.occurredAt,
-      occurred_on: isoDate(input.occurredOn),
-      note: input.note
-    })
-    .eq('id', transactionId)
-    .select('id')
-
+  // Atomic RPC prevents a half-saved row (fields updated, tags stale) and
+  // rejects stale writes when another device changed the row first.
+  const { error } = await supabase.rpc('update_transaction_with_tags', {
+    p_transaction_id: transactionId,
+    p_expected_version: expectedVersion ?? null,
+    p_type: input.type,
+    p_amount_cents: input.amountCents,
+    p_category_id: input.categoryId,
+    p_occurred_at: input.occurredAt,
+    p_occurred_on: isoDate(input.occurredOn),
+    p_note: input.note,
+    p_tag_ids: tagIds
+  })
   if (error) throw new Error(errorMessage(error))
-  if (!data || data.length === 0) {
-    throw new Error('没有权限修改这笔流水')
-  }
-
-  if (!tagsChanged) return
-
-  const currentSet = new Set(currentTagIds)
-  const targetIds = selectedTags.map((tag) => tag.id)
-  const targetSet = new Set(targetIds)
-  const removed = currentTagIds.filter((id) => !targetSet.has(id))
-  const added = targetIds.filter((id) => !currentSet.has(id))
-
-  if (removed.length > 0) {
-    const { error: deleteError } = await supabase
-      .from('transaction_tags')
-      .delete()
-      .eq('transaction_id', transactionId)
-      .in('tag_id', removed)
-    if (deleteError) {
-      throw new Error(`流水已保存，但标签保存失败：${errorMessage(deleteError)}`)
-    }
-  }
-
-  if (added.length > 0) {
-    const { error: insertError } = await supabase
-      .from('transaction_tags')
-      .insert(
-        added.map((tagId) => ({
-          transaction_id: transactionId,
-          tag_id: tagId
-        }))
-      )
-    if (insertError) {
-      throw new Error(`流水已保存，但标签保存失败：${errorMessage(insertError)}`)
-    }
-  }
 }
 
 export const deleteTransaction = async (id: string): Promise<void> => {
-  const { error } = await supabase.from('transactions').delete().eq('id', id)
+  const { error } = await supabase.rpc('soft_delete_transaction', {
+    p_transaction_id: id
+  })
+  if (error) throw new Error(errorMessage(error))
+}
+
+export const restoreTransaction = async (id: string): Promise<void> => {
+  const { error } = await supabase.rpc('restore_transaction', {
+    p_transaction_id: id
+  })
   if (error) throw new Error(errorMessage(error))
 }
 
@@ -1557,6 +1515,7 @@ export const exportArchive = async (householdId: string): Promise<ArchiveJson> =
         'id, occurred_at, occurred_on, type, amount_cents, category_id, note, created_at'
       )
       .eq('household_id', householdId)
+      .is('deleted_at', null)
       .order('occurred_on'),
     loadCategories(householdId),
     loadTags(householdId)
@@ -2011,43 +1970,30 @@ export const importArchive = async (
     }
   }
 
-  let insertedTransactions = 0
-  const insertedTransactionIds = new Set<string>()
-  for (const batch of chunk(transactionRows, 200)) {
-    const { data, error } = await supabase
-      .from('transactions')
-      .upsert(batch, { onConflict: 'id', ignoreDuplicates: true })
-      .select('id')
-    if (error) throw new Error(errorMessage(error))
-    const inserted = (data ?? []) as any[]
-    insertedTransactions += inserted.length
-    for (const row of inserted) {
-      if (typeof row?.id === 'string') insertedTransactionIds.add(row.id)
+  // Transaction rows + tag links are written in ONE database transaction.
+  // Links whose transaction already existed are ignored server-side.
+  const tagLinkRows: { transaction_id: string; tag_id: string }[] = []
+  const seenTagLinks = new Set<string>()
+  for (const [transactionId, tagIds] of transactionTagIds) {
+    for (const tagId of tagIds) {
+      const linkKey = `${transactionId}:${tagId}`
+      if (seenTagLinks.has(linkKey)) continue
+      seenTagLinks.add(linkKey)
+      tagLinkRows.push({ transaction_id: transactionId, tag_id: tagId })
     }
   }
 
-  if (transactionTagIds.size > 0) {
-    const tagLinkRows: { transaction_id: string; tag_id: string }[] = []
-    const seenTagLinks = new Set<string>()
-    for (const [transactionId, tagIds] of transactionTagIds) {
-      if (!insertedTransactionIds.has(transactionId)) continue
-      for (const tagId of tagIds) {
-        const linkKey = `${transactionId}:${tagId}`
-        if (seenTagLinks.has(linkKey)) continue
-        seenTagLinks.add(linkKey)
-        tagLinkRows.push({
-          transaction_id: transactionId,
-          tag_id: tagId
-        })
-      }
-    }
-    for (const batch of chunk(tagLinkRows, 200)) {
-      if (batch.length === 0) continue
-      const { error } = await supabase.from('transaction_tags').insert(batch)
-      if (error) {
-        throw new Error(`流水标签保存失败：${errorMessage(error)}`)
-      }
-    }
+  let insertedTransactions = 0
+  if (transactionRows.length > 0 || tagLinkRows.length > 0) {
+    const { data, error } = await supabase.rpc('import_transactions_atomic', {
+      p_household_id: householdId,
+      p_transactions: transactionRows,
+      p_tag_links: tagLinkRows
+    })
+    if (error) throw new Error(errorMessage(error))
+    const result = (data ?? {}) as { inserted?: number }
+    insertedTransactions =
+      typeof result.inserted === 'number' ? result.inserted : 0
   }
 
   const planRows = planResolutions.map(({ plan, resolution }) => ({
@@ -2063,79 +2009,39 @@ export const importArchive = async (
     created_by: userId
   }))
 
-  let insertedPlans = 0
-  if (planRows.length > 0) {
-    const { error: deactivateError } = await supabase
-      .from('budget_plans')
-      .update({ active: false })
-      .eq('household_id', householdId)
-      .eq('active', true)
-    if (deactivateError) throw new Error(errorMessage(deactivateError))
-
-    const { data, error } = await supabase
-      .from('budget_plans')
-      .upsert(planRows, { onConflict: 'id', ignoreDuplicates: false })
-      .select('id')
-    if (error) throw new Error(errorMessage(error))
-    insertedPlans = (data ?? []).length
-  }
-
-  let importedPeriods = 0
-  for (const { snapshot, budgets } of periodResolutions) {
+  const periodPayload = periodResolutions.map(({ snapshot, budgets }) => {
     const period = snapshot.period
-    const startDate = `${period.start.year}-${String(period.start.month).padStart(
-      2,
-      '0'
-    )}-${String(period.start.day).padStart(2, '0')}`
-    const endDate = `${period.end.year}-${String(period.end.month).padStart(
-      2,
-      '0'
-    )}-${String(period.end.day).padStart(2, '0')}`
-
-    const { data: existingPeriod, error: findError } = await supabase
-      .from('budget_periods')
-      .select('id')
-      .eq('household_id', householdId)
-      .eq('kind', period.kind)
-      .eq('start_date', startDate)
-      .maybeSingle()
-    if (findError) throw new Error(errorMessage(findError))
-
-    let periodId = (existingPeriod as any)?.id as string | undefined
-    if (periodId) {
-      const { error: deleteError } = await supabase
-        .from('budget_instances')
-        .delete()
-        .eq('period_id', periodId)
-      if (deleteError) throw new Error(errorMessage(deleteError))
-    } else {
-      const { data: createdPeriod, error: periodError } = await supabase
-        .from('budget_periods')
-        .insert({
-          household_id: householdId,
-          kind: period.kind,
-          start_date: startDate,
-          end_date: endDate
-        })
-        .select('id')
-        .single()
-      periodId = requireData(createdPeriod as { id: string } | null, periodError).id
+    return {
+      kind: period.kind,
+      start_date: `${period.start.year}-${String(period.start.month).padStart(
+        2,
+        '0'
+      )}-${String(period.start.day).padStart(2, '0')}`,
+      end_date: `${period.end.year}-${String(period.end.month).padStart(
+        2,
+        '0'
+      )}-${String(period.end.day).padStart(2, '0')}`,
+      budgets: budgets.map(({ budget, resolution }) => ({
+        scope: DB_SCOPE[budget.scope as BudgetScope] ?? budget.scope,
+        category_id: resolution?.category?.id ?? null,
+        amount_cents: budget.amountCents,
+        source_plan_id: budget.sourcePlanID ?? null
+      }))
     }
+  })
 
-    const rows = budgets.map(({ budget, resolution }) => ({
-      id: budget.id,
-      period_id: periodId,
-      scope: DB_SCOPE[budget.scope as BudgetScope] ?? budget.scope,
-      category_id: resolution?.category?.id ?? null,
-      amount_cents: budget.amountCents,
-      source_plan_id: budget.sourcePlanID ?? null
-    }))
-
-    if (rows.length > 0) {
-      const { error } = await supabase.from('budget_instances').insert(rows)
-      if (error) throw new Error(errorMessage(error))
-    }
-    importedPeriods += 1
+  let insertedPlans = 0
+  let importedPeriods = 0
+  if (planRows.length > 0 || periodPayload.length > 0) {
+    const { data, error } = await supabase.rpc('import_budget_atomic', {
+      p_household_id: householdId,
+      p_plans: planRows,
+      p_periods: periodPayload
+    })
+    if (error) throw new Error(errorMessage(error))
+    const result = (data ?? {}) as { plans?: number; periods?: number }
+    insertedPlans = typeof result.plans === 'number' ? result.plans : 0
+    importedPeriods = typeof result.periods === 'number' ? result.periods : 0
   }
 
   return {

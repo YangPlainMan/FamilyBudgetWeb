@@ -2,6 +2,53 @@
 
 > 每次更新都记录：**问题 / 原因 / 处理 / 验证 / 提交**，方便在 GitHub 上直接看懂改动逻辑。
 
+## 2026-12-20 · 生产可靠性加固（密码重置 / 原子写入 / 备份 / CI）
+
+### 问题
+
+- 忘记密码无法自助恢复；认证仍用 implicit flow；
+- 流水与标签分两次写入、导入分多批无事务、更新无并发版本检查，可能半成功或静默覆盖；
+- 删除为硬删除且不可撤销；金额输入无上限/安全整数校验；
+- CI 只构建不跑测试；数据库基线 0001–0003 不在本仓库；无自动备份；
+- 无 Error Boundary、无离线提示、模态页无对话框语义与焦点管理。
+
+### 处理
+
+- 登录新增「忘记密码」邮件重置；`ResetPassword` 页面处理 `PASSWORD_RECOVERY`；
+  `flowType` 改为 `pkce`；新增 `public/privacy.html` 与 `scripts/delete-account.mjs`；
+- 新增 `0012_integrity_and_atomicity.sql`：`version` 乐观锁触发器、
+  `updated_at/updated_by`、软删除、金额约束（NOT VALID）、6 个安全定义者 RPC
+  （创建/更新/软删/恢复流水 + 原子导入流水与预算）；
+- `data.ts` 改为调用原子 RPC；读取与导出过滤 `deleted_at`；删除后 10 秒撤销；
+- `centsFromInput` 改为字符串精确解析并限制 0.01–9,999,999.99，新增 3 组单测；
+- 复制基线迁移 0001–0003、RLS/邀请测试与 `query/deploy/check_schema` 脚本到本仓库；
+- 新增 `.github/workflows/ci.yml`；`deploy.yml` 部署前跑 `npm test`；
+- 新增每日加密备份工作流、`scripts/backup.mjs`、`scripts/restore-backup.mjs`、
+  `docs/BACKUP.md`；
+- 新增 `ErrorBoundary`、离线横幅、`useDialogA11y`（role=dialog / 焦点陷阱 /
+  Esc / 焦点返回）并接入 10 个模态组件；CSS 对比度、focus-visible、减少动效；
+- PWA `registerType` 改为 `prompt`，与更新横幅一致。
+
+### 验证
+
+```text
+npm run check    -> tsc --noEmit 通过；18 files / 114 tests passed
+BASE_PATH=/FamilyBudgetWeb/ npm run build -> 成功，PWA 20 entries
+git diff --check -> 通过
+0012 SQL 语法/前置检查 -> 在正式库的 begin…rollback 事务中通过（未持久化）
+0012 RPC 功能断言       -> 在 begin…rollback 事务中通过：创建+标签原子、过期
+                          version 拒绝（40001）、软删/恢复、重复导入去重、
+                          成员不能导入预算
+```
+
+- 未在正式库持久执行 0012（需确认后执行 `./supabase/deploy.sh
+  supabase/migrations/0012_integrity_and_atomicity.sql`）；
+- 未运行浏览器 / iOS 真机回归；备份工作流需先在 GitHub 配置两个 Secrets。
+
+### 提交
+
+- 未提交（工作区改动，待确认后提交/推送）。
+
 ## 2026-12-15 · 收入流水不显示、不保存标签
 
 ### 问题
