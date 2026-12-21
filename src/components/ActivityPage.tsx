@@ -1,13 +1,25 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   createActivity,
+  createTag,
   deleteActivity,
   loadActivities,
   setActivityArchived,
   updateActivity,
-  type Household
+  type Household,
+  type HouseholdRole
 } from '../lib/data'
-import type { TagRow } from '../lib/tags'
+import {
+  DEFAULT_TAG_COLOR,
+  DEFAULT_TAG_EMOJI,
+  TAG_NAME_MAX_LENGTH,
+  hasTagNameConflict,
+  sortTagsForDisplay,
+  validateTagColor,
+  validateTagEmoji,
+  validateTagName,
+  type TagRow
+} from '../lib/tags'
 import {
   activityProgress,
   type Activity,
@@ -24,9 +36,12 @@ import {
 } from '../lib/date'
 import { useDialogA11y } from '../lib/useDialogA11y'
 import { userError } from '../lib/errors'
+import TagStylePicker from './TagStylePicker'
 
 interface ActivityPageProps {
   household: Household
+  userId: string
+  role: HouseholdRole
   tags: TagRow[]
   onClose: () => void
   onChanged: () => Promise<void> | void
@@ -55,14 +70,24 @@ const emptyForm = (): FormState => {
 
 export default function ActivityPage({
   household,
+  userId,
+  role,
   tags,
   onClose,
   onChanged
 }: ActivityPageProps) {
   const dialogRef = useDialogA11y(onClose)
+  const canManageTags = role === 'owner' || role === 'admin'
   const [activities, setActivities] = useState<Activity[]>([])
+  const [tagOptions, setTagOptions] = useState<TagRow[]>(tags)
   const [loading, setLoading] = useState(true)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [showTagCreator, setShowTagCreator] = useState(false)
+  const [newTagName, setNewTagName] = useState('')
+  const [newTagEmoji, setNewTagEmoji] = useState<string>(DEFAULT_TAG_EMOJI)
+  const [newTagColor, setNewTagColor] = useState<string>(DEFAULT_TAG_COLOR)
+  const [tagBusy, setTagBusy] = useState(false)
+  const [tagError, setTagError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [success, setSuccess] = useState<string | null>(null)
@@ -89,13 +114,17 @@ export default function ActivityPage({
     void reload()
   }, [reload])
 
+  useEffect(() => {
+    setTagOptions(tags)
+  }, [tags])
+
   const activeTags = useMemo(
-    () => tags.filter((tag) => !tag.archived_at),
-    [tags]
+    () => tagOptions.filter((tag) => !tag.archived_at),
+    [tagOptions]
   )
   const tagById = useMemo(
-    () => new Map(tags.map((tag) => [tag.id, tag])),
-    [tags]
+    () => new Map(tagOptions.map((tag) => [tag.id, tag])),
+    [tagOptions]
   )
 
   const resetForm = () => {
@@ -153,7 +182,8 @@ export default function ActivityPage({
   }
 
   const save = async () => {
-    setBusy(true)
+    if (busy) return
+    setBusy('save')
     setError(null)
     setSuccess(null)
     try {
@@ -173,26 +203,30 @@ export default function ActivityPage({
     } catch (err) {
       setError(userError(err))
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
   const toggleArchived = async (activity: Activity) => {
-    setBusy(true)
+    if (busy) return
+    const key = `archive-${activity.id}`
+    setBusy(key)
     setError(null)
     setSuccess(null)
     try {
       await setActivityArchived(activity.id, !activity.archivedAt)
       await reload()
       await onChanged()
+      setSuccess(activity.archivedAt ? '已恢复活动预算' : '已归档活动预算')
     } catch (err) {
       setError(userError(err))
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
   const remove = async (activity: Activity) => {
+    if (busy) return
     if (
       !window.confirm(
         `确定删除活动预算「${activity.name}」吗？已记录的流水和标签不会被删除。`
@@ -200,7 +234,8 @@ export default function ActivityPage({
     ) {
       return
     }
-    setBusy(true)
+    const key = `remove-${activity.id}`
+    setBusy(key)
     setError(null)
     setSuccess(null)
     try {
@@ -208,10 +243,68 @@ export default function ActivityPage({
       if (editingId === activity.id) resetForm()
       await reload()
       await onChanged()
+      setSuccess('已删除活动预算')
     } catch (err) {
       setError(userError(err))
     } finally {
-      setBusy(false)
+      setBusy(null)
+    }
+  }
+
+  const createQuickTag = async () => {
+    if (!canManageTags || tagBusy) return
+    const name = newTagName.trim()
+    const nameError = validateTagName(name)
+    if (nameError) {
+      setTagError(nameError)
+      return
+    }
+    const emojiError = validateTagEmoji(newTagEmoji)
+    if (emojiError) {
+      setTagError(emojiError)
+      return
+    }
+    const colorError = validateTagColor(newTagColor)
+    if (colorError) {
+      setTagError(colorError)
+      return
+    }
+    if (hasTagNameConflict(tagOptions, name)) {
+      setTagError('同一家庭已有同名标签（不区分大小写）')
+      return
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setTagError('当前处于离线状态，联网后才能新建标签')
+      return
+    }
+    setTagBusy(true)
+    setTagError(null)
+    try {
+      const sortOrder =
+        tagOptions.reduce(
+          (max, row) =>
+            Math.max(max, Number.isFinite(row.sort_order) ? row.sort_order : 0),
+          -1
+        ) + 1
+      const created = await createTag(household.id, userId, {
+        name,
+        emoji: newTagEmoji,
+        color: newTagColor,
+        sortOrder
+      })
+      setTagOptions((current) => sortTagsForDisplay([...current, created]))
+      setForm((current) => ({ ...current, tagId: created.id }))
+      setShowTagCreator(false)
+      setNewTagName('')
+      setNewTagEmoji(DEFAULT_TAG_EMOJI)
+      setNewTagColor(DEFAULT_TAG_COLOR)
+      setError(null)
+      setSuccess(`已创建标签「${created.name}」并选中`)
+      await onChanged()
+    } catch (err) {
+      setTagError(userError(err))
+    } finally {
+      setTagBusy(false)
     }
   }
 
@@ -264,7 +357,7 @@ export default function ActivityPage({
           <button
             type="button"
             className="text-button accent"
-            disabled={busy}
+            disabled={busy !== null}
             onClick={() => startEdit(activity)}
           >
             编辑
@@ -272,18 +365,22 @@ export default function ActivityPage({
           <button
             type="button"
             className="text-button"
-            disabled={busy}
+            disabled={busy !== null}
             onClick={() => void toggleArchived(activity)}
           >
-            {activity.archivedAt ? '恢复' : '归档'}
+            {busy === `archive-${activity.id}`
+              ? '处理中…'
+              : activity.archivedAt
+                ? '恢复'
+                : '归档'}
           </button>
           <button
             type="button"
             className="text-button"
-            disabled={busy}
+            disabled={busy !== null}
             onClick={() => void remove(activity)}
           >
-            删除
+            {busy === `remove-${activity.id}` ? '删除中…' : '删除'}
           </button>
         </div>
       </div>
@@ -306,10 +403,10 @@ export default function ActivityPage({
         <button
           type="button"
           className="text-button accent"
-          disabled={busy}
+          disabled={busy !== null || loading}
           onClick={() => void save()}
         >
-          {busy ? '保存中…' : editingId ? '保存修改' : '添加活动'}
+          {busy === 'save' ? '保存中…' : editingId ? '保存修改' : '添加活动'}
         </button>
       </div>
       <div className="modal-body recurring-settings" aria-busy={loading}>
@@ -318,8 +415,8 @@ export default function ActivityPage({
           给活动设置预算和起止日期，并绑定一个标签（例如「2027春节回家」）；
           记账时给流水打上该标签，就会自动计入活动进度。
           「独立于日常预算」开启时，这些流水不占用日常月度/年度分类预算，
-          但仍保留在实际支出统计和流水列表中。需要新标签请先到「账户 →
-          标签管理」创建。
+          但仍保留在实际支出统计和流水列表中。所有者/管理员可在「关联标签」
+          处直接新建标签并自动选中。
         </p>
         {error && (
           <div className="alert error" role="alert">
@@ -384,25 +481,104 @@ export default function ActivityPage({
               <select
                 aria-label="活动关联标签"
                 value={form.tagId}
-                onChange={(event) =>
+                onChange={(event) => {
+                  if (event.target.value === '__new_tag__') {
+                    setShowTagCreator(true)
+                    setTagError(null)
+                    return
+                  }
                   setForm((current) => ({
                     ...current,
                     tagId: event.target.value
                   }))
-                }
+                }}
               >
                 <option value="">选择标签</option>
-                {tags.map((tag) => (
+                {tagOptions.map((tag) => (
                   <option key={tag.id} value={tag.id}>
                     {tag.emoji} {tag.name}
                     {tag.archived_at ? '（已归档）' : ''}
                   </option>
                 ))}
+                {canManageTags && (
+                  <option value="__new_tag__">＋ 新建标签…</option>
+                )}
               </select>
             </div>
+            {canManageTags && (
+              <button
+                type="button"
+                className="wide-button create-tag-toggle"
+                aria-expanded={showTagCreator}
+                onClick={() => {
+                  setShowTagCreator((value) => !value)
+                  setTagError(null)
+                }}
+              >
+                {showTagCreator ? '收起新建标签' : '＋ 新建标签'}
+              </button>
+            )}
+            {showTagCreator && canManageTags && (
+              <div className="tag-quick-create panel">
+                <div className="form-row">
+                  <label>新标签名称</label>
+                  <input
+                    aria-label="新标签名称"
+                    value={newTagName}
+                    maxLength={TAG_NAME_MAX_LENGTH}
+                    onChange={(event) => {
+                      setNewTagName(event.target.value)
+                      setTagError(null)
+                    }}
+                    placeholder={`标签名称（1-${TAG_NAME_MAX_LENGTH} 字）`}
+                  />
+                </div>
+                <div className="form-row">
+                  <label>图标与颜色</label>
+                  <TagStylePicker
+                    emoji={newTagEmoji}
+                    color={newTagColor}
+                    onEmoji={setNewTagEmoji}
+                    onColor={setNewTagColor}
+                  />
+                </div>
+                {tagError && (
+                  <div className="alert error" role="alert">
+                    {tagError}
+                  </div>
+                )}
+                <div className="tag-quick-create-actions">
+                  <button
+                    type="button"
+                    className="text-button accent"
+                    disabled={tagBusy || !newTagName.trim()}
+                    onClick={() => void createQuickTag()}
+                  >
+                    {tagBusy ? '创建中…' : '创建并选中'}
+                  </button>
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={tagBusy}
+                    onClick={() => {
+                      setShowTagCreator(false)
+                      setNewTagName('')
+                      setTagError(null)
+                    }}
+                  >
+                    取消
+                  </button>
+                </div>
+                <p className="muted small">
+                  标签为家庭共享，创建后会立即选中，并同步到标签管理和记账页。
+                </p>
+              </div>
+            )}
             {activeTags.length === 0 && (
               <p className="muted small">
-                还没有可用标签，请先到「账户 → 标签管理」创建标签。
+                {canManageTags
+                  ? '还没有可用标签，可点击「＋ 新建标签」创建。'
+                  : '还没有可用标签，请联系所有者/管理员创建标签。'}
               </p>
             )}
             <div className="form-row">
@@ -451,7 +627,7 @@ export default function ActivityPage({
                 type="button"
                 className="text-button"
                 onClick={resetForm}
-                disabled={busy}
+                disabled={busy !== null}
               >
                 取消编辑
               </button>

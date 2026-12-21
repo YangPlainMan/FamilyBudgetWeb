@@ -78,6 +78,7 @@ import {
   type TransactionRecord
 } from './lib/budget'
 import type { TagRow } from './lib/tags'
+import type { UpdateCheckState } from './lib/updateCheck'
 import {
   clearUserCache,
   readRangeCache,
@@ -236,6 +237,12 @@ export default function App() {
   const [recurringBusyKey, setRecurringBusyKey] = useState<string | null>(null)
   const [bootstrapRetry, setBootstrapRetry] = useState(0)
   const [autoRecurringTick, setAutoRecurringTick] = useState(0)
+  const [updateCheck, setUpdateCheck] = useState<UpdateCheckState>({
+    status: 'idle',
+    message: null
+  })
+  const [forceRefreshing, setForceRefreshing] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
   const flushingOutbox = useRef(false)
   const autoRecurringSignature = useRef<string | null>(null)
   const recoveryLink = useRef(recoveryLinkPresent())
@@ -255,6 +262,7 @@ export default function App() {
   const homeSeq = useRef(0)
   const dataHouseholdRef = useRef<string | null>(null)
   const swRegistration = useRef<ServiceWorkerRegistration | null>(null)
+  const needRefreshRef = useRef(false)
   // Prevents the signed-out effect from repeatedly clearing keys and, after an
   // explicit sign-out, from restoring an invite from the current URL.
   const signedOutCleanup = useRef(false)
@@ -270,6 +278,17 @@ export default function App() {
   })
 
   const buildId = import.meta.env.VITE_BUILD_ID || 'dev'
+
+  useEffect(() => {
+    needRefreshRef.current = needRefresh
+    if (needRefresh) {
+      setUpdateCheck((current) =>
+        current.status === 'available'
+          ? current
+          : { status: 'available', message: '发现新版本，可立即更新' }
+      )
+    }
+  }, [needRefresh])
 
   /**
    * Clears account-scoped local keys on explicit logout and on automatic
@@ -366,14 +385,126 @@ export default function App() {
   }, [])
 
   const checkForUpdates = async () => {
+    if (
+      updateCheck.status === 'checking' ||
+      updateCheck.status === 'applying'
+    ) {
+      return
+    }
+    if (
+      !online ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false)
+    ) {
+      setUpdateCheck({
+        status: 'error',
+        message: '当前处于离线状态，无法检查更新'
+      })
+      return
+    }
+    if (!('serviceWorker' in navigator)) {
+      setUpdateCheck({
+        status: 'error',
+        message: '当前环境不支持自动检查更新，请使用“强制刷新”或重新打开页面'
+      })
+      return
+    }
+    setUpdateCheck({ status: 'checking', message: '正在检查更新…' })
     try {
-      await swRegistration.current?.update()
+      const registration =
+        swRegistration.current ??
+        (await navigator.serviceWorker.getRegistration()) ??
+        null
+      if (!registration) {
+        setUpdateCheck({
+          status: 'error',
+          message: '离线服务尚未就绪，请稍后重试或使用“强制刷新”'
+        })
+        return
+      }
+      swRegistration.current = registration
+      if (needRefreshRef.current || registration.waiting) {
+        setNeedRefresh(true)
+        setUpdateCheck({
+          status: 'available',
+          message: '发现新版本，可立即更新'
+        })
+        return
+      }
+      await registration.update()
+      const waitForNewWorker = async (): Promise<'available' | 'latest'> => {
+        const started = Date.now()
+        let sawInstalling = false
+        while (Date.now() - started < 8000) {
+          if (needRefreshRef.current || registration.waiting) {
+            return 'available'
+          }
+          if (registration.installing) {
+            sawInstalling = true
+          } else if (Date.now() - started >= 800) {
+            if (!sawInstalling || Date.now() - started >= 1500) {
+              return 'latest'
+            }
+          }
+          await new Promise((resolve) => window.setTimeout(resolve, 200))
+        }
+        return needRefreshRef.current || registration.waiting
+          ? 'available'
+          : 'latest'
+      }
+      const result = await waitForNewWorker()
+      if (result === 'available') {
+        setNeedRefresh(true)
+        setUpdateCheck({
+          status: 'available',
+          message: '发现新版本，可立即更新'
+        })
+      } else {
+        setUpdateCheck({
+          status: 'latest',
+          message: `当前已是最新版本（版本 ${buildId.slice(0, 7)}）`
+        })
+      }
+    } catch (err) {
+      const message = userError(err)
+      setUpdateCheck({
+        status: 'error',
+        message:
+          message === '操作失败，请稍后重试'
+            ? '检查更新失败，请检查网络后重试'
+            : message
+      })
+    }
+  }
+
+  const applyUpdate = async () => {
+    if (updateCheck.status === 'applying') return
+    setUpdateCheck({
+      status: 'applying',
+      message: '正在更新，页面将自动刷新…'
+    })
+    try {
+      await updateServiceWorker(true)
+      window.setTimeout(() => {
+        setUpdateCheck((current) =>
+          current.status === 'applying'
+            ? {
+                status: 'error',
+                message: '更新未完成，请使用“强制刷新”或重新打开页面'
+              }
+            : current
+        )
+      }, 5000)
     } catch {
-      // Ignore: the next load will try again.
+      setUpdateCheck({
+        status: 'error',
+        message: '更新失败，请使用“强制刷新”或重新打开页面'
+      })
     }
   }
 
   const forceRefresh = async () => {
+    if (forceRefreshing) return
+    setForceRefreshing(true)
     try {
       if ('serviceWorker' in navigator) {
         const registrations = await navigator.serviceWorker.getRegistrations()
@@ -385,6 +516,8 @@ export default function App() {
         const keys = await caches.keys()
         await Promise.all(keys.map((key) => caches.delete(key)))
       }
+    } catch {
+      // Reload anyway; cloud data is unaffected by local cache errors.
     } finally {
       window.location.reload()
     }
@@ -588,12 +721,14 @@ export default function App() {
     try {
       setMembers(await loadMembers(household.id, session.user.id))
     } catch (err) {
-      setError(userError(err))
+      const message = userError(err)
+      setError(message)
+      throw new Error(message)
     }
   }, [household, session?.user.id])
 
   useEffect(() => {
-    if (household) void refreshMembers()
+    if (household) void refreshMembers().catch(() => undefined)
   }, [household?.id, refreshMembers])
 
   const refreshHousehold = useCallback(async () => {
@@ -833,7 +968,7 @@ export default function App() {
       setOnline(true)
       void flushOutbox()
       void refresh(selectedRef.current)
-      void refreshMembers()
+      void refreshMembers().catch(() => undefined)
     }
     const handleOffline = () => setOnline(false)
     window.addEventListener('online', handleOnline)
@@ -939,7 +1074,7 @@ export default function App() {
           // Silent refresh: keep rows visible while reloading the active range.
           void refreshDetailSilent()
         }
-        void refreshMembers()
+        void refreshMembers().catch(() => undefined)
       }, 450)
     }
 
@@ -1585,6 +1720,7 @@ export default function App() {
     applyHousehold(result)
     const seq = ++homeSeq.current
     popScreen()
+    setNotice('预算已保存')
     setLoading(true)
     try {
       const next = await loadMonth(result.household, todayLocal(), {
@@ -1632,7 +1768,9 @@ export default function App() {
       applyHousehold(result)
       setNotice(`已切换到「${result.household.name}」`)
     } catch (err) {
-      setError(userError(err))
+      const message = userError(err)
+      setError(message)
+      throw new Error(message)
     } finally {
       setLoading(false)
     }
@@ -1671,6 +1809,7 @@ export default function App() {
   const outboxStat = outboxCounts(outbox)
 
   const signOut = async () => {
+    if (signingOut) return
     if (session?.user) {
       if (
         readOutbox(session.user.id).length > 0 &&
@@ -1680,31 +1819,42 @@ export default function App() {
       ) {
         return
       }
-      clearUserOutbox(session.user.id)
-      clearUserCache(session.user.id)
-      // Pins are device-local; an explicit sign-out must not leak them to the
-      // next account on this device.
-      clearUserPins(session.user.id)
     }
-    // Do not let the next account inherit this session's invite or household
-    // selection. This only removes local keys; cloud data is untouched.
-    clearSessionLocalState(false)
-    signedOutCleanup.current = true
-    await supabase.auth.signOut()
-    setNavStack([])
-    setShowAdd(false)
-    setCategoryDetail(null)
-    detailSeq.current += 1
-    setDetail(null)
-    setEditing(null)
-    homeSeq.current += 1
-    intendedPeriod.current = null
-    setData(null)
-    dataHouseholdRef.current = null
-    setUndoDelete(null)
-    setOutbox([])
-    setShowOutbox(false)
-    clearPasswordResetPending()
+    setSigningOut(true)
+    try {
+      const { error: signOutError } = await supabase.auth.signOut()
+      if (signOutError) throw signOutError
+      if (session?.user) {
+        clearUserOutbox(session.user.id)
+        clearUserCache(session.user.id)
+        // Pins are device-local; an explicit sign-out must not leak them to the
+        // next account on this device.
+        clearUserPins(session.user.id)
+      }
+      // Do not let the next account inherit this session's invite or household
+      // selection. This only removes local keys; cloud data is untouched.
+      clearSessionLocalState(false)
+      signedOutCleanup.current = true
+      setNavStack([])
+      setShowAdd(false)
+      setCategoryDetail(null)
+      detailSeq.current += 1
+      setDetail(null)
+      setEditing(null)
+      homeSeq.current += 1
+      intendedPeriod.current = null
+      setData(null)
+      dataHouseholdRef.current = null
+      setUndoDelete(null)
+      setOutbox([])
+      setShowOutbox(false)
+      setUpdateCheck({ status: 'idle', message: null })
+      clearPasswordResetPending()
+    } catch (err) {
+      setError(userError(err))
+    } finally {
+      setSigningOut(false)
+    }
   }
 
   if (!ready) {
@@ -1898,6 +2048,8 @@ export default function App() {
         <Suspense fallback={pageFallback}>
           <ActivityPage
             household={household}
+            userId={session.user.id}
+            role={role}
             tags={data.tags ?? []}
             onClose={() => {
               popScreen()
@@ -2031,9 +2183,13 @@ export default function App() {
           onOpenRecurring={() => pushScreen('recurring')}
           onOpenActivities={() => pushScreen('activities')}
           onOpenReminders={() => pushScreen('reminders')}
-          onCheckUpdate={checkForUpdates}
-          onForceRefresh={forceRefresh}
-          onSignOut={signOut}
+          updateCheck={updateCheck}
+          forceRefreshing={forceRefreshing}
+          signingOut={signingOut}
+          onCheckUpdate={() => void checkForUpdates()}
+          onApplyUpdate={() => void applyUpdate()}
+          onForceRefresh={() => void forceRefresh()}
+          onSignOut={() => void signOut()}
         />
       )}
 

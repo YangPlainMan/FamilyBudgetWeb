@@ -1,7 +1,7 @@
 import { useDialogA11y } from '../lib/useDialogA11y'
+import TagStylePicker from './TagStylePicker'
 import { userError } from '../lib/errors'
 import { useEffect, useMemo, useState } from 'react'
-import { COLOR_PRESETS, EMOJI_PRESETS } from '../lib/categoryTemplate'
 import {
   createTag,
   loadTagUsageCounts,
@@ -144,7 +144,7 @@ export default function TagSettings({
 
   const run = async (
     key: string,
-    action: () => Promise<void>,
+    action: () => Promise<unknown>,
     message: string
   ): Promise<boolean> => {
     setBusy(key)
@@ -309,7 +309,13 @@ export default function TagSettings({
             onClick={() => void toggleArchive(row)}
             disabled={busy !== null}
           >
-            {row.archived_at ? '恢复' : '归档'}
+            {busy === `archive-${row.id}`
+              ? row.archived_at
+                ? '恢复中…'
+                : '归档中…'
+              : row.archived_at
+                ? '恢复'
+                : '归档'}
           </button>
         </span>
       </div>
@@ -336,7 +342,7 @@ export default function TagSettings({
               onClick={() => void saveDraft()}
               disabled={busy !== null || !draft.name.trim()}
             >
-              保存
+              {busy === `edit-${draft.id}` ? '保存中…' : '保存'}
             </button>
             <button
               type="button"
@@ -396,7 +402,11 @@ export default function TagSettings({
             )}
           </div>
         )}
-        {success && <div className="alert success">{success}</div>}
+        {success && (
+          <div className="alert success" role="status">
+            {success}
+          </div>
+        )}
 
         <section className="panel">
           <h2 className="section-title">新增标签</h2>
@@ -460,55 +470,5 @@ export default function TagSettings({
         )}
       </div>
     </div>
-  )
-}
-
-function TagStylePicker({
-  emoji,
-  color,
-  onEmoji,
-  onColor
-}: {
-  emoji: string
-  color: string
-  onEmoji: (value: string) => void
-  onColor: (value: string) => void
-}) {
-  const emojiOptions = (EMOJI_PRESETS as readonly string[]).includes(emoji)
-    ? EMOJI_PRESETS
-    : [emoji, ...EMOJI_PRESETS]
-  const colorOptions = (COLOR_PRESETS as readonly string[]).includes(color)
-    ? COLOR_PRESETS
-    : [color, ...COLOR_PRESETS]
-  return (
-    <span className="style-picker">
-      <select
-        value={emoji}
-        onChange={(event) => onEmoji(event.target.value)}
-        aria-label="标签图标"
-      >
-        {emojiOptions.map((value) => (
-          <option key={value} value={value}>
-            {value}
-          </option>
-        ))}
-      </select>
-      <select
-        value={color}
-        onChange={(event) => onColor(event.target.value)}
-        aria-label="标签颜色"
-      >
-        {colorOptions.map((value) => (
-          <option key={value} value={value}>
-            {value}
-          </option>
-        ))}
-      </select>
-      <span
-        className="style-swatch"
-        style={{ background: color }}
-        aria-hidden="true"
-      />
-    </span>
   )
 }

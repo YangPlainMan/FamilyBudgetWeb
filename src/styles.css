@@ -2930,3 +2930,69 @@ button.budget-category-toggle {
   gap: 12px;
   margin-top: 8px;
 }
+
+/* ---------- activity quick-create tag & account feedback ---------- */
+
+.create-tag-toggle {
+  margin-top: -2px;
+}
+
+.tag-quick-create {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+}
+
+.tag-quick-create .form-row {
+  background: rgba(0, 0, 0, 0.03);
+  box-shadow: none;
+}
+
+.tag-quick-create-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.tag-quick-create-actions .text-button {
+  border-radius: 10px;
+}
+
+.menu-update-feedback {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.menu-update-feedback.status-error {
+  color: #b3261e;
+  background: rgba(255, 59, 48, 0.06);
+}
+
+.menu-update-feedback.status-latest {
+  color: #1b7a35;
+  background: rgba(52, 199, 89, 0.08);
+}
+
+.menu-update-feedback.status-available {
+  background: rgba(228, 103, 107, 0.08);
+}
+
+.menu-update-feedback .text-button {
+  justify-self: start;
+  min-height: 0;
+  padding: 2px 0;
+}
+
+.icon-button.spinning svg {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

@@ -59,7 +59,7 @@ export default function FamilyPage({
   const dialogRef = useDialogA11y(onClose)
   const isOwner = role === 'owner'
   const canManage = isOwner || role === 'admin'
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [inviteLink, setInviteLink] = useState<string | null>(null)
@@ -71,82 +71,95 @@ export default function FamilyPage({
     setHouseholdName(household.name)
   }, [household.id, household.name])
 
+  const runAction = async (
+    key: string,
+    action: () => Promise<void>,
+    successMessage: string | (() => string)
+  ) => {
+    if (busy) return
+    setBusy(key)
+    setError(null)
+    setMessage(null)
+    try {
+      await action()
+      setMessage(
+        typeof successMessage === 'function' ? successMessage() : successMessage
+      )
+    } catch (err) {
+      setError(userError(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const saveHouseholdName = async () => {
     const trimmed = householdName.trim()
     if (!trimmed) {
       setError('家庭名称不能为空')
       return
     }
-    setBusy(true)
-    setError(null)
-    setMessage(null)
-    try {
-      await renameHousehold(household.id, trimmed)
-      onHouseholdRenamed(trimmed)
-      setMessage('家庭名称已更新。')
-    } catch (err) {
-      setError(userError(err))
-    } finally {
-      setBusy(false)
-    }
+    await runAction(
+      'rename',
+      async () => {
+        await renameHousehold(household.id, trimmed)
+        onHouseholdRenamed(trimmed)
+      },
+      '家庭名称已更新。'
+    )
   }
 
   const changeRole = async (member: FamilyMember) => {
     const nextRole = member.role === 'admin' ? 'member' : 'admin'
     const label = nextRole === 'admin' ? '管理员' : '成员'
-    setBusy(true)
-    setError(null)
-    setMessage(null)
-    try {
-      await updateMemberRole(household.id, member.userId, nextRole)
-      await onRefreshMembers()
-      setMessage(`已将 ${member.displayName} 设为${label}。`)
-    } catch (err) {
-      setError(userError(err))
-    } finally {
-      setBusy(false)
-    }
+    await runAction(
+      `role-${member.userId}`,
+      async () => {
+        await updateMemberRole(household.id, member.userId, nextRole)
+        await onRefreshMembers()
+      },
+      `已将 ${member.displayName} 设为${label}。`
+    )
   }
 
   const removeMember = async (member: FamilyMember) => {
+    if (busy) return
     if (!window.confirm(`确定移除 ${member.displayName} 吗？`)) return
-    setBusy(true)
-    setError(null)
-    setMessage(null)
-    try {
-      await removeHouseholdMember(household.id, member.userId)
-      await onRefreshMembers()
-      setMessage(`已移除 ${member.displayName}。`)
-    } catch (err) {
-      setError(userError(err))
-    } finally {
-      setBusy(false)
-    }
+    await runAction(
+      `remove-${member.userId}`,
+      async () => {
+        await removeHouseholdMember(household.id, member.userId)
+        await onRefreshMembers()
+      },
+      `已移除 ${member.displayName}。`
+    )
   }
 
   const generateInvite = async () => {
-    setBusy(true)
-    setError(null)
-    setMessage(null)
-    try {
-      const invite = await createHouseholdInvite(household.id, 'member')
-      const link = `${window.location.origin}${import.meta.env.BASE_URL}?invite=${invite.token}`
-      setInviteLink(link)
-      setMessage(`邀请码：${invite.token}`)
-    } catch (err) {
-      setError(userError(err))
-    } finally {
-      setBusy(false)
-    }
+    let token = ''
+    await runAction(
+      'invite',
+      async () => {
+        const invite = await createHouseholdInvite(household.id, 'member')
+        token = invite.token
+        const link = `${window.location.origin}${import.meta.env.BASE_URL}?invite=${invite.token}`
+        setInviteLink(link)
+      },
+      () => `邀请码：${token}`
+    )
   }
 
   const copyInvite = async () => {
-    if (!inviteLink) return
+    if (!inviteLink || busy) return
+    setBusy('copy')
+    setError(null)
+    setMessage(null)
     try {
       await navigator.clipboard.writeText(inviteLink)
       setMessage('邀请链接已复制，发给家人即可。')
     } catch {
-      setMessage(inviteLink)
+      setError('复制失败，请长按或手动复制上方邀请链接。')
+    } finally {
+      setBusy(null)
     }
   }
 
@@ -156,19 +169,15 @@ export default function FamilyPage({
       setError('请输入邀请码或邀请链接')
       return
     }
-    setBusy(true)
-    setError(null)
-    setMessage(null)
-    try {
-      const householdId = await acceptHouseholdInvite(token)
-      setJoinToken('')
-      await onJoined(householdId)
-      setMessage('已加入家庭。')
-    } catch (err) {
-      setError(userError(err))
-    } finally {
-      setBusy(false)
-    }
+    await runAction(
+      'join',
+      async () => {
+        const householdId = await acceptHouseholdInvite(token)
+        setJoinToken('')
+        await onJoined(householdId)
+      },
+      '已加入家庭。'
+    )
   }
 
   const saveName = async () => {
@@ -177,19 +186,39 @@ export default function FamilyPage({
       setError('称呼不能为空')
       return
     }
-    setBusy(true)
-    setError(null)
-    setMessage(null)
-    try {
-      await updateProfileName(currentUserId, trimmed)
-      onNameSaved(trimmed)
-      await onRefreshMembers()
-      setMessage('称呼已更新，家人能看到新名字。')
-    } catch (err) {
-      setError(userError(err))
-    } finally {
-      setBusy(false)
+    await runAction(
+      'name',
+      async () => {
+        await updateProfileName(currentUserId, trimmed)
+        onNameSaved(trimmed)
+        await onRefreshMembers()
+      },
+      '称呼已更新，家人能看到新名字。'
+    )
+  }
+
+  const refreshMemberList = async () => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setError('当前处于离线状态，联网后才能刷新成员')
+      return
     }
+    await runAction(
+      'refresh',
+      async () => {
+        await onRefreshMembers()
+      },
+      '成员列表已刷新。'
+    )
+  }
+
+  const switchFamily = async (householdId: string) => {
+    await runAction(
+      `switch-${householdId}`,
+      async () => {
+        await onSwitchHousehold(householdId)
+      },
+      '家庭已切换。'
+    )
   }
 
   return (
@@ -227,9 +256,9 @@ export default function FamilyPage({
               <button
                 className="small-action"
                 onClick={() => void saveHouseholdName()}
-                disabled={busy}
+                disabled={busy !== null}
               >
-                保存
+                {busy === 'rename' ? '保存中…' : '保存'}
               </button>
             </div>
           )}
@@ -239,9 +268,13 @@ export default function FamilyPage({
           <div className="section-heading">
             <h2 className="section-title">成员</h2>
             <button
-              className="icon-button small-button"
-              onClick={() => void onRefreshMembers()}
-              aria-label="刷新成员"
+              className={`icon-button small-button ${
+                busy === 'refresh' ? 'spinning' : ''
+              }`}
+              onClick={() => void refreshMemberList()}
+              disabled={busy !== null}
+              aria-busy={busy === 'refresh'}
+              aria-label={busy === 'refresh' ? '正在刷新成员' : '刷新成员'}
             >
               <RefreshIcon size={16} />
             </button>
@@ -264,19 +297,23 @@ export default function FamilyPage({
                         {isOwner && (
                           <button
                             onClick={() => void changeRole(member)}
-                            disabled={busy}
+                            disabled={busy !== null}
                           >
-                            {member.role === 'admin'
-                              ? '设为成员'
-                              : '设为管理员'}
+                            {busy === `role-${member.userId}`
+                              ? '处理中…'
+                              : member.role === 'admin'
+                                ? '设为成员'
+                                : '设为管理员'}
                           </button>
                         )}
                         <button
                           className="danger"
                           onClick={() => void removeMember(member)}
-                          disabled={busy}
+                          disabled={busy !== null}
                         >
-                          移除
+                          {busy === `remove-${member.userId}`
+                            ? '移除中…'
+                            : '移除'}
                         </button>
                       </div>
                     )}
@@ -302,9 +339,9 @@ export default function FamilyPage({
             <button
               className="small-action"
               onClick={() => void saveName()}
-              disabled={busy}
+              disabled={busy !== null}
             >
-              保存
+              {busy === 'name' ? '保存中…' : '保存'}
             </button>
           </div>
         </section>
@@ -318,9 +355,9 @@ export default function FamilyPage({
             <button
               className="wide-button"
               onClick={() => void generateInvite()}
-              disabled={busy}
+              disabled={busy !== null}
             >
-              生成邀请链接
+              {busy === 'invite' ? '生成中…' : '生成邀请链接'}
             </button>
             {inviteLink && (
               <>
@@ -328,8 +365,9 @@ export default function FamilyPage({
                 <button
                   className="wide-button"
                   onClick={() => void copyInvite()}
+                  disabled={busy !== null}
                 >
-                  复制邀请链接
+                  {busy === 'copy' ? '复制中…' : '复制邀请链接'}
                 </button>
               </>
             )}
@@ -347,9 +385,9 @@ export default function FamilyPage({
             <button
               className="small-action"
               onClick={() => void join()}
-              disabled={busy}
+              disabled={busy !== null}
             >
-              加入
+              {busy === 'join' ? '加入中…' : '加入'}
             </button>
           </div>
         </section>
@@ -364,11 +402,15 @@ export default function FamilyPage({
                     item.household.id === household.id ? 'current' : ''
                   }`}
                   key={item.household.id}
-                  onClick={() => void onSwitchHousehold(item.household.id)}
+                  disabled={busy !== null}
+                  aria-busy={busy === `switch-${item.household.id}`}
+                  onClick={() => void switchFamily(item.household.id)}
                 >
                   <span>{item.household.name}</span>
                   <span className="muted small">
-                    {roleLabel(item.role)}
+                    {busy === `switch-${item.household.id}`
+                      ? '切换中…'
+                      : roleLabel(item.role)}
                     {item.household.id === household.id ? ' · 当前' : ''}
                   </span>
                 </button>
@@ -377,8 +419,16 @@ export default function FamilyPage({
           </section>
         )}
 
-        {message && <div className="alert success">{message}</div>}
-        {error && <div className="alert error">{error}</div>}
+        {message && (
+          <div className="alert success" role="status">
+            {message}
+          </div>
+        )}
+        {error && (
+          <div className="alert error" role="alert">
+            {error}
+          </div>
+        )}
       </div>
     </div>
   )

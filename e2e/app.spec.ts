@@ -650,3 +650,50 @@ test.describe('时间范围统计与明细', () => {
     await context.setOffline(false)
   })
 })
+
+test.describe('设置反馈与快捷新建标签', () => {
+  test('检查更新会显示检查中与结果反馈', async ({ page }) => {
+    await signUp(page)
+    await page.locator('button[aria-label="账户"]').click()
+    const account = page.getByRole('dialog', { name: '账户' })
+    const checkButton = account.getByRole('button', { name: '检查更新' })
+    await checkButton.click()
+    const feedback = account.locator('.menu-update-feedback')
+    await expect(feedback).toBeVisible()
+    await expect(feedback).toContainText(
+      /正在检查更新|已是最新版本|发现新版本|离线|不支持|尚未就绪|检查更新失败/
+    )
+  })
+
+  test('活动预算可直接新建标签并自动选中', async ({ page }) => {
+    await signUp(page)
+    await openAccountItem(page, '活动预算')
+    const dialog = page.getByRole('dialog', { name: '活动预算' })
+    await expect(dialog).toBeVisible()
+
+    await dialog.getByLabel('活动名称').fill('2027 春节回家')
+    await dialog.getByLabel('活动预算金额').fill('3000')
+    await dialog.getByRole('button', { name: /新建标签/ }).click()
+    await dialog.getByLabel('新标签名称').fill('2027春节回家')
+    await dialog.getByLabel('标签图标').selectOption('🎉')
+    await dialog.getByRole('button', { name: '创建并选中' }).click()
+    await expect(
+      dialog.getByText('已创建标签「2027春节回家」并选中')
+    ).toBeVisible()
+
+    const select = dialog.getByLabel('活动关联标签')
+    const selectedText = await select.locator('option:checked').textContent()
+    expect(selectedText).toContain('2027春节回家')
+    expect(selectedText).toContain('🎉')
+
+    await dialog.getByRole('button', { name: '添加活动' }).click()
+    await expect(dialog.getByText('已创建活动预算')).toBeVisible()
+    await dialog.getByRole('button', { name: '关闭' }).click()
+
+    const account = page.getByRole('dialog', { name: '账户' })
+    await expect(account).toBeVisible()
+    await account.getByRole('button', { name: '标签管理' }).click()
+    const tagsDialog = page.getByRole('dialog', { name: '标签管理' })
+    await expect(tagsDialog.getByText('2027春节回家').first()).toBeVisible()
+  })
+})

@@ -250,17 +250,23 @@ export const createTag = async (
   householdId: string,
   userId: string,
   input: TagMutation
-): Promise<void> => {
+): Promise<TagRow> => {
   validateTagMutation(input)
-  const { error } = await supabase.from('tags').insert({
-    household_id: householdId,
-    name: normalizeTagName(input.name),
-    emoji: input.emoji.trim(),
-    color: input.color.trim(),
-    sort_order: input.sortOrder ?? 0,
-    created_by: userId
-  })
+  const { data, error } = await supabase
+    .from('tags')
+    .insert({
+      household_id: householdId,
+      name: normalizeTagName(input.name),
+      emoji: input.emoji.trim(),
+      color: input.color.trim(),
+      sort_order: input.sortOrder ?? 0,
+      created_by: userId
+    })
+    .select('id, household_id, name, emoji, color, sort_order, archived_at')
+    .single()
   if (error) throw tagMutationError(error)
+  if (!data) throw new Error('创建标签失败，请重试')
+  return mapTagRow(data)
 }
 
 export const updateTag = async (

@@ -325,7 +325,7 @@ export default function BudgetSettings({
       aria-label="预算设置"
     >
       <div className="modal-header">
-        <button className="text-button" onClick={onClose}>
+        <button className="text-button" onClick={onClose} disabled={busy}>
           取消
         </button>
         <span className="modal-title">预算设置</span>

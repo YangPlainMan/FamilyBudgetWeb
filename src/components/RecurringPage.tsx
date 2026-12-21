@@ -85,7 +85,7 @@ export default function RecurringPage({
   const [rules, setRules] = useState<RecurringRule[]>([])
   const [occurrences, setOccurrences] = useState<RecurringOccurrence[]>([])
   const [loading, setLoading] = useState(true)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [success, setSuccess] = useState<string | null>(null)
@@ -249,7 +249,8 @@ export default function RecurringPage({
   }
 
   const save = async () => {
-    setBusy(true)
+    if (busy) return
+    setBusy('save')
     setError(null)
     setSuccess(null)
     try {
@@ -269,41 +270,48 @@ export default function RecurringPage({
     } catch (err) {
       setError(userError(err))
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
   const toggleActive = async (rule: RecurringRule) => {
-    setBusy(true)
+    if (busy) return
+    setBusy(`active-${rule.id}`)
     setError(null)
+    setSuccess(null)
     try {
       await setRecurringRuleFlags(rule.id, { active: !rule.active })
       await reload()
       await onChanged()
+      setSuccess(rule.active ? '已暂停周期规则' : '已启用周期规则')
     } catch (err) {
       setError(userError(err))
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
   const toggleAuto = async (rule: RecurringRule) => {
-    setBusy(true)
+    if (busy) return
+    setBusy(`auto-${rule.id}`)
     setError(null)
+    setSuccess(null)
     try {
       await setRecurringRuleFlags(rule.id, {
         autoGenerate: !rule.autoGenerate
       })
       await reload()
       await onChanged()
+      setSuccess(rule.autoGenerate ? '已改为需确认' : '已改为自动记账')
     } catch (err) {
       setError(userError(err))
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
   const remove = async (rule: RecurringRule) => {
+    if (busy) return
     if (
       !window.confirm(
         `确定删除周期规则「${rule.name}」吗？已生成的流水会保留。`
@@ -311,17 +319,19 @@ export default function RecurringPage({
     ) {
       return
     }
-    setBusy(true)
+    setBusy(`delete-${rule.id}`)
     setError(null)
+    setSuccess(null)
     try {
       await deleteRecurringRule(rule.id)
       if (editingId === rule.id) resetForm()
       await reload()
       await onChanged()
+      setSuccess('已删除周期规则')
     } catch (err) {
       setError(userError(err))
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
@@ -346,10 +356,10 @@ export default function RecurringPage({
         <span className="modal-title">周期交易</span>
         <button
           className="text-button accent"
-          disabled={busy}
+          disabled={busy !== null}
           onClick={() => void save()}
         >
-          {busy ? '保存中…' : editingId ? '保存修改' : '添加规则'}
+          {busy === 'save' ? '保存中…' : editingId ? '保存修改' : '添加规则'}
         </button>
       </div>
       <div className="modal-body recurring-settings" aria-busy={loading}>
@@ -621,7 +631,7 @@ export default function RecurringPage({
                 type="button"
                 className="text-button"
                 onClick={resetForm}
-                disabled={busy}
+                disabled={busy !== null}
               >
                 取消编辑
               </button>
@@ -680,7 +690,7 @@ export default function RecurringPage({
                       <button
                         type="button"
                         className="text-button accent"
-                        disabled={busy}
+                        disabled={busy !== null}
                         onClick={() => startEdit(rule)}
                       >
                         编辑
@@ -688,26 +698,34 @@ export default function RecurringPage({
                       <button
                         type="button"
                         className="text-button"
-                        disabled={busy}
+                        disabled={busy !== null}
                         onClick={() => void toggleAuto(rule)}
                       >
-                        {rule.autoGenerate ? '改为需确认' : '改为自动记账'}
+                        {busy === `auto-${rule.id}`
+                          ? '处理中…'
+                          : rule.autoGenerate
+                            ? '改为需确认'
+                            : '改为自动记账'}
                       </button>
                       <button
                         type="button"
                         className="text-button"
-                        disabled={busy}
+                        disabled={busy !== null}
                         onClick={() => void toggleActive(rule)}
                       >
-                        {rule.active ? '暂停' : '启用'}
+                        {busy === `active-${rule.id}`
+                          ? '处理中…'
+                          : rule.active
+                            ? '暂停'
+                            : '启用'}
                       </button>
                       <button
                         type="button"
                         className="text-button"
-                        disabled={busy}
+                        disabled={busy !== null}
                         onClick={() => void remove(rule)}
                       >
-                        删除
+                        {busy === `delete-${rule.id}` ? '删除中…' : '删除'}
                       </button>
                     </div>
                   </div>

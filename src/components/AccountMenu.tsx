@@ -1,4 +1,5 @@
 import { useDialogA11y } from '../lib/useDialogA11y'
+import type { UpdateCheckState } from '../lib/updateCheck'
 import {
   CloseIcon,
   DownloadIcon,
@@ -25,7 +26,11 @@ interface AccountMenuProps {
   onOpenRecurring: () => void
   onOpenActivities: () => void
   onOpenReminders: () => void
+  updateCheck: UpdateCheckState
+  forceRefreshing: boolean
+  signingOut: boolean
   onCheckUpdate: () => void
+  onApplyUpdate: () => void
   onForceRefresh: () => void
   onSignOut: () => void
 }
@@ -48,11 +53,17 @@ export default function AccountMenu({
   onOpenRecurring,
   onOpenActivities,
   onOpenReminders,
+  updateCheck,
+  forceRefreshing,
+  signingOut,
   onCheckUpdate,
+  onApplyUpdate,
   onForceRefresh,
   onSignOut
 }: AccountMenuProps) {
   const dialogRef = useDialogA11y(onClose)
+  const updateBusy =
+    updateCheck.status === 'checking' || updateCheck.status === 'applying'
   return (
     <div
       className="modal-page"
@@ -120,13 +131,52 @@ export default function AccountMenu({
             <DownloadIcon />
             <span>导入 / 导出数据</span>
           </button>
-          <button className="menu-row" onClick={onCheckUpdate}>
+          <button
+            className="menu-row"
+            onClick={onCheckUpdate}
+            disabled={updateBusy || forceRefreshing || signingOut}
+            aria-busy={updateBusy}
+          >
             <RefreshIcon />
-            <span>检查更新</span>
+            <span>
+              {updateCheck.status === 'checking'
+                ? '正在检查更新…'
+                : updateCheck.status === 'applying'
+                  ? '正在更新…'
+                  : '检查更新'}
+            </span>
           </button>
+          {updateCheck.status !== 'idle' && (
+            <div
+              className={`menu-update-feedback status-${updateCheck.status}`}
+              role={updateCheck.status === 'error' ? 'alert' : 'status'}
+              aria-live="polite"
+            >
+              <span>{updateCheck.message}</span>
+              {updateCheck.status === 'available' && (
+                <button
+                  type="button"
+                  className="text-button accent"
+                  onClick={onApplyUpdate}
+                >
+                  立即更新
+                </button>
+              )}
+              {updateCheck.status === 'error' && (
+                <button
+                  type="button"
+                  className="text-button accent"
+                  onClick={onCheckUpdate}
+                >
+                  重试
+                </button>
+              )}
+            </div>
+          )}
           <button
             className="menu-row"
             onClick={() => {
+              if (forceRefreshing || signingOut) return
               if (
                 window.confirm(
                   '清除本机网页缓存并重新加载？云端数据不会受影响。'
@@ -135,13 +185,22 @@ export default function AccountMenu({
                 onForceRefresh()
               }
             }}
+            disabled={forceRefreshing || signingOut}
+            aria-busy={forceRefreshing}
           >
             <RefreshIcon />
-            <span>强制刷新（清除缓存）</span>
+            <span>
+              {forceRefreshing ? '正在清除缓存并刷新…' : '强制刷新（清除缓存）'}
+            </span>
           </button>
-          <button className="menu-row" onClick={onSignOut}>
+          <button
+            className="menu-row"
+            onClick={onSignOut}
+            disabled={signingOut || forceRefreshing}
+            aria-busy={signingOut}
+          >
             <UserIcon />
-            <span>退出登录</span>
+            <span>{signingOut ? '正在退出登录…' : '退出登录'}</span>
           </button>
         </div>
 

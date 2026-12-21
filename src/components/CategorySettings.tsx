@@ -125,9 +125,9 @@ export default function CategorySettings({
 
   const run = async (
     key: string,
-    action: () => Promise<void>,
+    action: () => Promise<unknown>,
     message: string
-  ) => {
+  ): Promise<boolean> => {
     setBusy(key)
     setError(null)
     setSuccess(null)
@@ -135,8 +135,10 @@ export default function CategorySettings({
       await action()
       await reload()
       setSuccess(message)
+      return true
     } catch (err) {
       setError(userError(err))
+      return false
     } finally {
       setBusy(null)
     }
@@ -208,7 +210,7 @@ export default function CategorySettings({
       setError('同一级已有同名分类')
       return
     }
-    await run(
+    const ok = await run(
       'add-parent',
       () =>
         createCategory(household.id, {
@@ -221,7 +223,7 @@ export default function CategorySettings({
         }),
       '已添加父分类'
     )
-    setNewParentName('')
+    if (ok) setNewParentName('')
   }
 
   const addLeaf = async () => {
@@ -239,7 +241,7 @@ export default function CategorySettings({
       setError('同一级已有同名分类')
       return
     }
-    await run(
+    const ok = await run(
       'add-leaf',
       () =>
         createCategory(household.id, {
@@ -252,7 +254,7 @@ export default function CategorySettings({
         }),
       '已添加二级分类'
     )
-    setNewLeafName('')
+    if (ok) setNewLeafName('')
   }
 
   const saveDraft = async () => {
@@ -266,7 +268,7 @@ export default function CategorySettings({
       setError('同一级已有同名分类')
       return
     }
-    await run(
+    const ok = await run(
       `edit-${draft.id}`,
       () =>
         updateCategory(draft.id, {
@@ -276,7 +278,7 @@ export default function CategorySettings({
         }),
       '已保存分类修改'
     )
-    setDraft(null)
+    if (ok) setDraft(null)
   }
 
   const toggleArchive = async (row: CategoryRow) => {
@@ -399,7 +401,11 @@ export default function CategorySettings({
             )}
           </div>
         )}
-        {success && <div className="alert success">{success}</div>}
+        {success && (
+          <div className="alert success" role="status">
+            {success}
+          </div>
+        )}
 
         {loading ? (
           <p className="muted" role="status">
@@ -440,7 +446,7 @@ export default function CategorySettings({
                   onClick={() => void addParent()}
                   disabled={busy !== null || loading || !newParentName.trim()}
                 >
-                  添加父分类
+                  {busy === 'add-parent' ? '添加中…' : '添加父分类'}
                 </button>
               </div>
             </section>
@@ -481,7 +487,7 @@ export default function CategorySettings({
                     busy !== null || !newLeafName.trim() || !newLeafParent
                   }
                 >
-                  添加二级分类
+                  {busy === 'add-leaf' ? '添加中…' : '添加二级分类'}
                 </button>
               </div>
             </section>
@@ -695,7 +701,13 @@ function CategoryRowControls({
             onClick={onArchive}
             disabled={disabled}
           >
-            {row.archived_at ? '恢复' : '归档'}
+            {busy === `archive-${row.id}`
+              ? row.archived_at
+                ? '恢复中…'
+                : '归档中…'
+              : row.archived_at
+                ? '恢复'
+                : '归档'}
           </button>
         </span>
       )}
@@ -737,7 +749,7 @@ function EditForm({
         onClick={onSave}
         disabled={busy || !draft.displayName.trim()}
       >
-        保存
+        {busy ? '保存中…' : '保存'}
       </button>
       <button
         type="button"
