@@ -2688,3 +2688,28 @@ button.budget-category-toggle {
   gap: 4px;
   margin-top: 4px;
 }
+
+/* ---------- activity budgets ---------- */
+
+.activity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.activity-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.activity-card:first-of-type {
+  border-top: 0;
+}
+
+.activity-head {
+  border-top: 0;
+  padding: 0;
+}

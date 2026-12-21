@@ -23,6 +23,7 @@ interface AccountMenuProps {
   onOpenCategories: () => void
   onOpenTags: () => void
   onOpenRecurring: () => void
+  onOpenActivities: () => void
   onOpenReminders: () => void
   onCheckUpdate: () => void
   onForceRefresh: () => void
@@ -45,6 +46,7 @@ export default function AccountMenu({
   onOpenCategories,
   onOpenTags,
   onOpenRecurring,
+  onOpenActivities,
   onOpenReminders,
   onCheckUpdate,
   onForceRefresh,
@@ -105,6 +107,10 @@ export default function AccountMenu({
           <button className="menu-row" onClick={onOpenRecurring}>
             <RefreshIcon />
             <span>周期交易</span>
+          </button>
+          <button className="menu-row" onClick={onOpenActivities}>
+            <RefreshIcon />
+            <span>活动预算</span>
           </button>
           <button className="menu-row" onClick={onOpenReminders}>
             <RefreshIcon />

@@ -22,7 +22,7 @@ import {
 const parent = makeCategory({
   id: 'p-dining',
   name: '__tpl.parent.dining',
-  display_name: '餐饮'
+  display_name: '食品烟酒'
 })
 const leaf = makeCategory({
   id: 'l-home',
@@ -48,7 +48,7 @@ describe('category tree', () => {
     expect(tree.childrenByParent.get('p-dining')?.map((row) => row.id)).toEqual(
       ['l-home', 'l-old']
     )
-    expect(categoryPath(tree, leaf)).toBe('餐饮 › 在家做饭')
+    expect(categoryPath(tree, leaf)).toBe('食品烟酒 › 在家做饭')
     expect(selectableLeaves(tree, 'expense').map((row) => row.id)).toEqual([
       'l-home'
     ])
@@ -161,11 +161,13 @@ describe('collapsed-by-default groups', () => {
   const tree = buildCategoryTree(templateCategoryRows())
   const groups = selectableGroups(tree, 'expense')
   const otherLife = groups.find(
-    (group) => group.parent.display_name === '其他生活'
+    (group) => group.parent.display_name === '其他用品及服务'
   )
-  const dining = groups.find((group) => group.parent.display_name === '餐饮')
+  const dining = groups.find(
+    (group) => group.parent.display_name === '食品烟酒'
+  )
 
-  it('exposes 其他生活 as a collapsed picker group and others as open', () => {
+  it('exposes 其他用品及服务 as a collapsed picker group and others as open', () => {
     expect(otherLife).toBeTruthy()
     expect(isDefaultCollapsedCategory(otherLife?.parent)).toBe(true)
     expect(isDefaultCollapsedCategory(dining?.parent)).toBe(false)
@@ -264,7 +266,7 @@ describe('parent spending rollup', () => {
       ],
       tree
     )
-    const dining = items.find((item) => item.label === '餐饮')
+    const dining = items.find((item) => item.label === '食品烟酒')
     expect(dining?.cents).toBe(4000)
     const home = dining?.children.find((child) => child.categoryId === homeId)
     expect(home?.cents).toBe(2000)

@@ -104,6 +104,7 @@ const FamilyPage = lazy(() => import('./components/FamilyPage'))
 const CategorySettings = lazy(() => import('./components/CategorySettings'))
 const TagSettings = lazy(() => import('./components/TagSettings'))
 const RecurringPage = lazy(() => import('./components/RecurringPage'))
+const ActivityPage = lazy(() => import('./components/ActivityPage'))
 
 type ScreenEntry =
   | 'account'
@@ -114,6 +115,7 @@ type ScreenEntry =
   | 'categories'
   | 'tags'
   | 'recurring'
+  | 'activities'
   | 'reminders'
 type Screen = 'home' | ScreenEntry
 type DetailType = 'expense' | 'income'
@@ -1642,6 +1644,20 @@ export default function App() {
         </Suspense>
       )}
 
+      {currentScreen === 'activities' && (
+        <Suspense fallback={pageFallback}>
+          <ActivityPage
+            household={household}
+            tags={data.tags ?? []}
+            onClose={() => {
+              popScreen()
+              void refresh(selectedRef.current)
+            }}
+            onChanged={handleRecurringChanged}
+          />
+        </Suspense>
+      )}
+
       {currentScreen === 'reminders' && (
         <ReminderSettings household={household} onClose={popScreen} />
       )}
@@ -1748,6 +1764,7 @@ export default function App() {
             pushScreen('tags')
           }}
           onOpenRecurring={() => pushScreen('recurring')}
+          onOpenActivities={() => pushScreen('activities')}
           onOpenReminders={() => pushScreen('reminders')}
           onCheckUpdate={checkForUpdates}
           onForceRefresh={forceRefresh}

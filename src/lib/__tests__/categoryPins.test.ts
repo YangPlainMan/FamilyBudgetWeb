@@ -17,7 +17,9 @@ const tree = buildCategoryTree([
 const leafIds = tree.activeTemplateLeaves
   .filter((row) => row.kind === 'expense')
   .map((row) => row.id)
-const parentId = tree.roots[0].id
+const parentId = tree.roots.find(
+  (row) => row.kind === 'expense' && row.parent_id === null
+)!.id
 const archivedLeaf = makeCategory({
   id: 'archived-leaf',
   name: '__tpl.leaf.archived',

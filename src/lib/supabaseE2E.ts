@@ -31,6 +31,7 @@ const tables: Record<string, Row[]> = {
   transaction_tags: [],
   recurring_rules: [],
   recurring_occurrences: [],
+  activities: [],
   push_subscriptions: []
 }
 
@@ -158,6 +159,12 @@ const normalizeRow = (table: string, input: Row): Row => {
   if (table === 'push_subscriptions') {
     row.updated_at ??= nowIso()
     if (!row.user_id) row.user_id = session?.user?.id ?? null
+  }
+  if (table === 'activities') {
+    row.archived_at ??= null
+    row.include_in_daily_budget ??= false
+    row.updated_at ??= nowIso()
+    if (!row.created_by) row.created_by = session?.user?.id ?? null
   }
   return row
 }
@@ -794,6 +801,32 @@ const rpcHandlers: Record<string, (params: any) => any> = {
       transactionId: null,
       created: true
     }
+  },
+  get_activity_summaries: (p) => {
+    requireUser()
+    return tables.activities
+      .filter((row) => row.household_id === p.p_household)
+      .map((activity) => {
+        let spent = 0
+        for (const link of tables.transaction_tags) {
+          if (link.tag_id !== activity.tag_id) continue
+          const transaction = tables.transactions.find(
+            (row) =>
+              row.id === link.transaction_id &&
+              row.household_id === activity.household_id &&
+              !row.deleted_at &&
+              row.occurred_on >= activity.start_date &&
+              row.occurred_on <= activity.end_date
+          )
+          if (!transaction) continue
+          if (transaction.type === 'expense') {
+            spent += Number(transaction.amount_cents)
+          } else if (transaction.type === 'refund') {
+            spent -= Number(transaction.amount_cents)
+          }
+        }
+        return { activity_id: activity.id, spent_cents: spent }
+      })
   },
   create_household_invite: (p) => {
     requireUser()

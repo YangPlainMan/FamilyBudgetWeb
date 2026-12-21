@@ -33,6 +33,7 @@ const TABLES = [
   { name: 'transaction_tags', conflict: 'transaction_id,tag_id' },
   { name: 'recurring_rules', conflict: 'id' },
   { name: 'recurring_occurrences', conflict: 'id' },
+  { name: 'activities', conflict: 'id' },
   { name: 'push_subscriptions', conflict: 'id' }
 ]
 

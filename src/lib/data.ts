@@ -1,6 +1,12 @@
 import { supabase } from './supabase'
 import { isVersionConflictError, newClientId, type OutboxOp } from './outbox'
 import {
+  excludeActivityTransactions,
+  mapActivityRow,
+  type Activity,
+  type ActivityInput
+} from './activityBudget'
+import {
   mapRecurringOccurrenceRow,
   mapRecurringRuleRow,
   type RecurringOccurrence,
@@ -120,6 +126,8 @@ export interface MonthData {
   /** Recurring rules/occurrences; optional for old cached MonthData. */
   recurringRules?: RecurringRule[]
   recurringOccurrences?: RecurringOccurrence[]
+  /** Activity / event envelopes (independent budgets linked by tag). */
+  activities?: Activity[]
 }
 
 const DB_SCOPE: Record<BudgetScope, string> = {
@@ -1074,6 +1082,100 @@ export const computeRollovers = (
   return rollovers
 }
 
+export const loadActivities = async (
+  householdId: string
+): Promise<Activity[]> => {
+  const [activitiesResult, summariesResult] = await Promise.all([
+    supabase
+      .from('activities')
+      .select(
+        'id, household_id, name, budget_cents, tag_id, start_date, end_date, include_in_daily_budget, archived_at, created_by, created_at'
+      )
+      .eq('household_id', householdId)
+      .order('created_at'),
+    supabase.rpc('get_activity_summaries', { p_household: householdId })
+  ])
+  if (activitiesResult.error) {
+    throw new Error(errorMessage(activitiesResult.error))
+  }
+  if (summariesResult.error) {
+    throw new Error(errorMessage(summariesResult.error))
+  }
+  const spentById = new Map<string, number>()
+  for (const row of (summariesResult.data ?? []) as any[]) {
+    if (typeof row?.activity_id === 'string') {
+      spentById.set(row.activity_id, Number(row.spent_cents ?? 0))
+    }
+  }
+  return ((activitiesResult.data ?? []) as any[]).map((row) =>
+    mapActivityRow(row, spentById.get(row.id) ?? 0)
+  )
+}
+
+const activityRow = (input: ActivityInput) => ({
+  name: input.name.trim(),
+  budget_cents: input.budgetCents,
+  tag_id: input.tagId,
+  start_date: isoDate(input.startDate),
+  end_date: isoDate(input.endDate),
+  include_in_daily_budget: input.includeInDailyBudget
+})
+
+export const createActivity = async (
+  householdId: string,
+  input: ActivityInput
+): Promise<string> => {
+  const { data, error } = await supabase
+    .from('activities')
+    .insert({ household_id: householdId, ...activityRow(input) })
+    .select('id')
+    .single()
+  const row = requireData(data as { id: string } | null, error)
+  return row.id
+}
+
+export const updateActivity = async (
+  activityId: string,
+  input: ActivityInput
+): Promise<void> => {
+  const { data, error } = await supabase
+    .from('activities')
+    .update(activityRow(input))
+    .eq('id', activityId)
+    .select('id')
+  if (error) throw new Error(errorMessage(error))
+  if (!data || (Array.isArray(data) && data.length === 0)) {
+    throw new Error('没有权限修改该活动预算')
+  }
+}
+
+export const setActivityArchived = async (
+  activityId: string,
+  archived: boolean
+): Promise<void> => {
+  const { data, error } = await supabase
+    .from('activities')
+    .update({ archived_at: archived ? new Date().toISOString() : null })
+    .eq('id', activityId)
+    .select('id')
+  if (error) throw new Error(errorMessage(error))
+  if (!data || (Array.isArray(data) && data.length === 0)) {
+    throw new Error('没有权限修改该活动预算')
+  }
+}
+
+export const deleteActivity = async (activityId: string): Promise<void> => {
+  const { data, error } = await supabase
+    .from('activities')
+    .delete()
+    .eq('id', activityId)
+    .select('id')
+  if (error) throw new Error(errorMessage(error))
+  if (!data || (Array.isArray(data) && data.length === 0)) {
+    throw new Error('没有权限删除该活动预算')
+  }
+}
+
 export const loadMonth = async (
   household: Household,
   anchor: LocalDate,
@@ -1087,23 +1189,28 @@ export const loadMonth = async (
   // Categories, plans, tags and the annual transaction window load together.
   // The annual window lets us calculate category rollover without a second
   // query; tags are only attached to the selected month's transactions.
-  const [categories, plans, yearTransactions, tags, recurring] =
+  const [categories, plans, yearTransactions, tags, recurring, activities] =
     await Promise.all([
       categoriesPromise,
       loadPlans(household.id, categoriesPromise),
       loadTransactions(household.id, yearPeriod.start, yearPeriod.end),
       loadTags(household.id),
-      loadRecurringData(household.id)
+      loadRecurringData(household.id),
+      loadActivities(household.id)
     ])
-  const transactionRows = yearTransactions.filter(
+  const taggedYearTransactions = await attachTagsToTransactions(
+    household.id,
+    yearTransactions,
+    tags
+  )
+  const budgetYearTransactions = excludeActivityTransactions(
+    taggedYearTransactions,
+    activities
+  )
+  const transactions = taggedYearTransactions.filter(
     (transaction) =>
       compareDates(transaction.occurredOn, period.start) >= 0 &&
       compareDates(transaction.occurredOn, period.end) < 0
-  )
-  const transactions = await attachTagsToTransactions(
-    household.id,
-    transactionRows,
-    tags
   )
   const categoryNames = new Map(categories.map((row) => [row.id, row.name]))
 
@@ -1131,7 +1238,7 @@ export const loadMonth = async (
   const rollovers = computeRollovers(
     monthly,
     plans,
-    yearTransactions,
+    budgetYearTransactions,
     settings,
     yearPeriod
   )
@@ -1145,7 +1252,8 @@ export const loadMonth = async (
     transactions,
     rollovers,
     recurringRules: recurring.rules,
-    recurringOccurrences: recurring.occurrences
+    recurringOccurrences: recurring.occurrences,
+    activities
   }
 }
 

@@ -18,7 +18,7 @@ const tree = buildCategoryTree([
     id: 'custom-eating',
     name: '__custom.eating',
     display_name: '吃饭',
-    parent_id: 'tpl-parent-dining',
+    parent_id: 'tpl-parent-food',
     kind: 'expense'
   })
 ])
@@ -107,7 +107,7 @@ describe('import category name resolution', () => {
       category: { id: templateLeafId('daily-home') }
     })
     expect(resolveImportCategory('物业维修', 'expense', tree)).toMatchObject({
-      category: { id: templateLeafId('utilities-property') }
+      category: { id: templateLeafId('property-maintenance') }
     })
     expect(resolveImportCategory('利息税费', 'expense', tree)).toMatchObject({
       category: { id: templateLeafId('finance-fees') }

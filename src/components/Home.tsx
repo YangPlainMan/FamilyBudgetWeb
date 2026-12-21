@@ -41,6 +41,10 @@ import {
 import { ChevronLeft, ChevronRight, PlusIcon } from './Icons'
 import TagChips from './TagChips'
 import type { RecurringPendingItem } from '../lib/recurring'
+import {
+  activityProgress,
+  excludeActivityTransactions
+} from '../lib/activityBudget'
 
 interface CategoryBudgetEntry {
   budget: Budget
@@ -115,13 +119,25 @@ export default function Home({
   onSkipRecurring
 }: HomeProps) {
   const period = monthData.monthly?.period
+  const activities = useMemo(
+    () => monthData.activities ?? [],
+    [monthData.activities]
+  )
+  const activeActivities = activities.filter((activity) => !activity.archivedAt)
+  // Independent activity budgets do not consume daily monthly/category
+  // budgets; the transaction list and summary cards below still show the
+  // complete actual spending.
+  const budgetTransactions = useMemo(
+    () => excludeActivityTransactions(monthData.transactions, activities),
+    [monthData.transactions, activities]
+  )
 
   // Build the spending index once; every budget row reuses it instead of
   // rescanning the month. Opening/closing modals re-renders Home, but these
   // memos keep the derived values stable while the inputs are unchanged.
   const spending = useMemo(
-    () => spendingIndex(monthData.transactions, period),
-    [monthData.transactions, period]
+    () => spendingIndex(budgetTransactions, period),
+    [budgetTransactions, period]
   )
   const totalBudget = useMemo(
     () => monthlyTotal(monthData.monthly),
@@ -454,6 +470,62 @@ export default function Home({
           <span className="summary-label">收入</span>
         </button>
       </div>
+
+      {activeActivities.length > 0 && (
+        <section className="panel activity-list" aria-label="活动专项预算">
+          <div className="section-heading">
+            <h2 className="section-title">活动专项预算</h2>
+            <span className="section-hint">独立于日常预算</span>
+          </div>
+          {activeActivities.map((activity) => {
+            const progress = activityProgress(activity)
+            const tag = (monthData.tags ?? []).find(
+              (item) => item.id === activity.tagId
+            )
+            const status =
+              progress.overspentCents > 0
+                ? 'status-overspent'
+                : progress.ratio >= 0.8
+                  ? 'status-warning'
+                  : 'status-healthy'
+            return (
+              <div className="activity-card" key={activity.id}>
+                <div className="recurring-pending-row activity-head">
+                  <div className="recurring-pending-main">
+                    <strong>
+                      {tag?.emoji ?? '🎯'} {activity.name}
+                    </strong>
+                    <span className="muted small">
+                      {shortDateLabel(activity.startDate)} –{' '}
+                      {shortDateLabel(activity.endDate)}
+                      {tag ? ` · 标签「${tag.name}」` : ''}
+                    </span>
+                  </div>
+                  <span
+                    className={
+                      progress.overspentCents > 0 ? 'expense' : 'income'
+                    }
+                  >
+                    {progress.overspentCents > 0
+                      ? `超支 ¥${money(progress.overspentCents)}`
+                      : `剩余 ¥${money(progress.remainingCents)}`}
+                  </span>
+                </div>
+                <div className="progress-track">
+                  <div
+                    className={`progress-fill ${status}`}
+                    style={{ width: `${progress.ratio * 100}%` }}
+                  />
+                </div>
+                <div className="budget-meta">
+                  <span>活动预算 ¥{money(activity.budgetCents)}</span>
+                  <span>已花 {moneyWithSign(progress.spentCents)}</span>
+                </div>
+              </div>
+            )
+          })}
+        </section>
+      )}
 
       {pendingRecurring.length > 0 && (
         <section

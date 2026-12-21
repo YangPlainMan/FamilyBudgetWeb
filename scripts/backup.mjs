@@ -36,6 +36,7 @@ const TABLES = [
   { name: 'transaction_tags', order: 'transaction_id,tag_id' },
   { name: 'recurring_rules', order: 'id' },
   { name: 'recurring_occurrences', order: 'id' },
+  { name: 'activities', order: 'id' },
   { name: 'push_subscriptions', order: 'id' }
 ]
 

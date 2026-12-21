@@ -38,6 +38,10 @@ export const EMOJI_PRESETS = [
   '🍚',
   '🍳',
   '🍽️',
+  '🍎',
+  '🍪',
+  '👛',
+  '🧹',
   '🧋',
   '🍷',
   '🍻',
@@ -130,27 +134,27 @@ interface ParentSeed {
 
 const expenseSeeds: ParentSeed[] = [
   {
-    slug: 'dining',
-    displayName: '餐饮',
+    slug: 'food',
+    displayName: '食品烟酒',
     icon: '🍚',
     color: '#F3C6C2',
     leaves: [
       ['home-cooking', '在家做饭', '🍳', '#F3C6C2'],
-      ['eating-out', '外出吃饭', '🍽️', '#F7C6C7'],
-      ['drinks', '饮品', '🧋', '#C9D8F0'],
-      ['alcohol', '酒类', '🍷', '#F2C9D8']
+      ['fruit', '水果', '🍎', '#F6D7A7'],
+      ['snacks', '零食', '🍪', '#F7C6C7'],
+      ['drinks', '饮料', '🧋', '#C9D8F0'],
+      ['alcohol', '酒类', '🍷', '#F2C9D8'],
+      ['eating-out', '外出吃饭（含外卖）', '🍽️', '#F7C6C7']
     ]
   },
   {
-    slug: 'daily-life',
-    displayName: '日用生活',
-    icon: '🧻',
-    color: '#F3D3CF',
+    slug: 'attire',
+    displayName: '衣着',
+    icon: '👗',
+    color: '#C9D6EF',
     leaves: [
-      ['daily-home', '日用家居', '🧴', '#F3D3CF'],
-      ['clothing', '服饰', '👗', '#C9D6EF'],
-      ['digital', '数码', '📱', '#C8E2EA'],
-      ['beauty-hair', '美容理发', '💇', '#F2C9D8']
+      ['clothing', '衣服鞋帽', '👗', '#C9D6EF'],
+      ['bags-accessories', '箱包配饰', '👛', '#F2C9D8']
     ]
   },
   {
@@ -160,63 +164,70 @@ const expenseSeeds: ParentSeed[] = [
     color: '#BFE0C6',
     leaves: [
       ['rent-mortgage', '房租房贷', '🏡', '#BFE0C6'],
-      ['utilities-property', '水电物业', '💡', '#F6E2A6'],
-      ['communications', '通讯', '📶', '#C8E2EA']
+      ['utilities-property', '水电燃气', '💡', '#F6E2A6'],
+      ['property-maintenance', '物业维修', '🔧', '#D9D9CC']
+    ]
+  },
+  {
+    slug: 'daily-life',
+    displayName: '生活用品及服务',
+    icon: '🧻',
+    color: '#F3D3CF',
+    leaves: [
+      ['daily-home', '日用家居', '🧴', '#F3D3CF'],
+      ['furniture-appliances', '家具家电', '🛋️', '#C8E2EA'],
+      ['beauty-hair', '个人护理', '💇', '#F2C9D8'],
+      ['housekeeping', '家政服务', '🧹', '#F3D3CF']
     ]
   },
   {
     slug: 'transport',
-    displayName: '交通',
+    displayName: '交通通信',
     icon: '🚗',
     color: '#BFD2F0',
     leaves: [
       ['commute', '日常通勤', '🚇', '#BFD2F0'],
-      ['long-distance', '长途出行', '✈️', '#C9D8F0']
+      ['long-distance', '长途出行', '✈️', '#C9D8F0'],
+      ['communications', '通讯网络', '📶', '#C8E2EA'],
+      ['digital', '数码设备', '📱', '#C8E2EA']
     ]
   },
   {
     slug: 'leisure',
-    displayName: '休闲娱乐',
+    displayName: '教育文化娱乐',
     icon: '🎮',
     color: '#F6E2A6',
     leaves: [
+      ['books', '书籍课程', '📖', '#C9D8F0'],
+      ['training', '学费培训', '🎓', '#C9D6EF'],
       ['games-media', '游戏影音', '🎮', '#F6E2A6'],
       ['leisure-activities', '休闲活动', '🎡', '#F7C6C7'],
-      ['lodging', '酒店住宿', '🏨', '#F6E2A6'],
-      ['attractions', '景点门票', '🎫', '#F3D3CF']
+      ['lodging', '旅游住宿', '🏨', '#F6E2A6'],
+      ['attractions', '景点门票', '🎫', '#F3D3CF'],
+      ['fitness', '运动健身', '🏃', '#BFD2F0']
+    ]
+  },
+  {
+    slug: 'wellness',
+    displayName: '医疗保健',
+    icon: '💊',
+    color: '#F4C3C3',
+    leaves: [
+      ['clinic', '门诊购药', '🏥', '#F4C3C3'],
+      ['checkup', '体检保健', '💊', '#C8E2EA'],
+      ['hospital', '住院医疗', '🛌', '#F4C3C3'],
+      ['medical-insurance', '医疗保险', '🩺', '#C9E2EA']
     ]
   },
   {
     slug: 'social',
-    displayName: '人情社交',
+    displayName: '人情往来',
     icon: '🎉',
     color: '#F6D7A7',
     leaves: [
       ['hosting', '请客聚餐', '🍻', '#F6D7A7'],
       ['holiday-gifts', '节日礼物', '🎁', '#F3C6C2'],
       ['cash-gifts', '红包礼金', '🧧', '#F7C6C7']
-    ]
-  },
-  {
-    slug: 'wellness',
-    displayName: '健康',
-    icon: '💊',
-    color: '#F4C3C3',
-    leaves: [
-      ['clinic', '门诊体检', '🏥', '#F4C3C3'],
-      ['medical-insurance', '医疗保险', '🩺', '#C9E2EA'],
-      ['hospital', '住院', '🛌', '#F4C3C3'],
-      ['fitness', '运动健身', '🏃', '#BFD2F0']
-    ]
-  },
-  {
-    slug: 'learning',
-    displayName: '学习',
-    icon: '📚',
-    color: '#C9D8F0',
-    leaves: [
-      ['books', '书籍课程', '📖', '#C9D8F0'],
-      ['training', '学费培训', '🎓', '#C9D6EF']
     ]
   },
   {
@@ -231,15 +242,8 @@ const expenseSeeds: ParentSeed[] = [
     ]
   },
   {
-    slug: 'other',
-    displayName: '其他',
-    icon: '⋯',
-    color: '#D9D9CC',
-    leaves: [['other-expense', '其他支出', '🏷️', '#D9D9CC']]
-  },
-  {
     slug: 'other-life',
-    displayName: '其他生活',
+    displayName: '其他用品及服务',
     icon: '🧩',
     color: '#F2C9D8',
     defaultCollapsed: true,
@@ -247,7 +251,8 @@ const expenseSeeds: ParentSeed[] = [
       ['pet', '宠物', '🐾', '#F6D7A7'],
       ['parenting', '育儿', '🍼', '#F3C6C2'],
       ['finance-fees', '金融费用', '💳', '#D9D9CC'],
-      ['charity', '捐赠', '❤️', '#F3D3CF']
+      ['charity', '捐赠', '❤️', '#F3D3CF'],
+      ['other-expense', '其他支出', '🏷️', '#D9D9CC']
     ]
   }
 ]
@@ -387,7 +392,7 @@ export const legacyTemplateLeafAliases: Record<string, string> = {
   数码家电: `${TEMPLATE_LEAF_PREFIX}digital`,
   出行娱乐: `${TEMPLATE_LEAF_PREFIX}leisure-activities`,
   水电燃气: `${TEMPLATE_LEAF_PREFIX}utilities-property`,
-  物业维修: `${TEMPLATE_LEAF_PREFIX}utilities-property`,
+  物业维修: `${TEMPLATE_LEAF_PREFIX}property-maintenance`,
   话费宽带: `${TEMPLATE_LEAF_PREFIX}communications`,
   会员订阅: `${TEMPLATE_LEAF_PREFIX}other-subscription`,
   门诊药品: `${TEMPLATE_LEAF_PREFIX}clinic`,
@@ -406,5 +411,15 @@ export const legacyTemplateLeafAliases: Record<string, string> = {
   育儿教育: `${TEMPLATE_LEAF_PREFIX}parenting`,
   手续费: `${TEMPLATE_LEAF_PREFIX}finance-fees`,
   利息税费: `${TEMPLATE_LEAF_PREFIX}finance-fees`,
-  捐赠: `${TEMPLATE_LEAF_PREFIX}charity`
+  捐赠: `${TEMPLATE_LEAF_PREFIX}charity`,
+  // v2 display-name aliases whose v3 leaf names changed
+  外出吃饭: `${TEMPLATE_LEAF_PREFIX}eating-out`,
+  饮品: `${TEMPLATE_LEAF_PREFIX}drinks`,
+  服饰: `${TEMPLATE_LEAF_PREFIX}clothing`,
+  数码: `${TEMPLATE_LEAF_PREFIX}digital`,
+  美容理发: `${TEMPLATE_LEAF_PREFIX}beauty-hair`,
+  水电物业: `${TEMPLATE_LEAF_PREFIX}utilities-property`,
+  通讯: `${TEMPLATE_LEAF_PREFIX}communications`,
+  门诊体检: `${TEMPLATE_LEAF_PREFIX}clinic`,
+  住院: `${TEMPLATE_LEAF_PREFIX}hospital`
 }

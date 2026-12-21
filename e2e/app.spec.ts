@@ -336,4 +336,53 @@ test.describe('FamilyBudgetWeb 关键路径', () => {
     await expect(pendingCard).toHaveCount(0)
     await expect(expenseAmount(page)).toContainText('1000.00')
   })
+
+  test('活动预算：标签关联、独立模式不占用日常预算', async ({ page }) => {
+    await signUp(page)
+
+    // 先创建一个活动专用标签
+    await openAccountItem(page, '标签管理')
+    const tagDialog = page.getByRole('dialog', { name: '标签管理' })
+    await expect(tagDialog).toBeVisible()
+    await tagDialog.getByLabel('新标签名称').fill('2027春节回家')
+    await tagDialog.getByRole('button', { name: '添加标签' }).click()
+    await expect(tagDialog.getByText('2027春节回家').first()).toBeVisible()
+    await tagDialog.getByRole('button', { name: '关闭' }).click()
+    const accountDialog = page.getByRole('dialog', { name: '账户' })
+    await expect(accountDialog).toBeVisible()
+    await accountDialog.getByRole('button', { name: '活动预算' }).click()
+
+    const dialog = page.getByRole('dialog', { name: '活动预算' })
+    await expect(dialog).toBeVisible()
+    await dialog.getByLabel('活动名称').fill('2027 春节回家')
+    await dialog.getByLabel('活动预算金额').fill('3000')
+    const tagSelect = dialog.getByLabel('活动关联标签')
+    const tagValue = await tagSelect
+      .locator('option', { hasText: '2027春节回家' })
+      .getAttribute('value')
+    expect(tagValue).toBeTruthy()
+    await tagSelect.selectOption(tagValue as string)
+    await dialog.getByRole('button', { name: '添加活动' }).click()
+    await expect(dialog.getByText('已创建活动预算')).toBeVisible()
+    await dialog.getByRole('button', { name: '关闭' }).click()
+    await expect(accountDialog).toBeVisible()
+    await accountDialog.getByRole('button', { name: '关闭' }).click()
+
+    await expect(page.getByLabel('活动专项预算')).toBeVisible()
+    await page.locator('button[aria-label="记一笔"]').click()
+    await page.locator('.category-tile', { hasText: '长途出行' }).click()
+    await page.locator('.tag-option', { hasText: '2027春节回家' }).click()
+    await page.getByPlaceholder('金额').fill('500')
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('.edit-page')).toHaveCount(0)
+
+    // 实际支出包含 500，但日常预算支出仍为 0（独立模式）
+    await expect(expenseAmount(page)).toContainText('500.00')
+    const activityCard = page.getByLabel('活动专项预算')
+    await expect(activityCard).toContainText('已花 ¥500.00')
+    await expect(activityCard).toContainText('剩余 ¥2500.00')
+    await expect(
+      page.locator('.budget-card-main .budget-meta', { hasText: '已花' })
+    ).toContainText('已花 ¥0.00')
+  })
 })
