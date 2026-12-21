@@ -22,6 +22,7 @@
 0015_category_v3.sql                   # v3 分类模板（10 支出父类 / 4 收入父类）
 0016_activity_budgets.sql              # 活动/专项预算（独立模式 + 标签关联）
 0017_map_legacy_categories.sql         # 历史旧分类流水映射到 v3（按备注拆解，不确定项保留）
+0018_finish_legacy_mapping.sql         # 第二轮历史映射（31 条不确定项按人工确认归类）
 ```
 
 0001–0003 与 iOS 工程 `../FamilyBudget/supabase/migrations` 一致，已共同部署在
@@ -49,7 +50,7 @@ npm run test:db
 ```
 
 等价于：用 `supabase/tests/ci_bootstrap.sql` 创建角色/`auth.users`/`auth.uid()`/
-`supabase_realtime` publication → 依次执行 `migrations/0001`–`0017` →
+`supabase_realtime` publication → 依次执行 `migrations/0001`–`0018` →
 执行 `rls_test.sql`、`invite_rpc_test.sql`、`integrity_0012_test.sql`、
 `integrity_0014_test.sql`、`integrity_0015_test.sql`、`integrity_0016_test.sql`。
 
