@@ -386,3 +386,221 @@ test.describe('FamilyBudgetWeb 关键路径', () => {
     ).toContainText('已花 ¥0.00')
   })
 })
+
+const pad2 = (value: number) => String(value).padStart(2, '0')
+
+function rangeFixtures() {
+  const now = new Date()
+  const makeDate = (year: number, month: number, day: number) => {
+    const clampedDay = Math.min(day, new Date(year, month, 0).getDate())
+    const iso = `${year}-${pad2(month)}-${pad2(clampedDay)}`
+    return {
+      year,
+      month,
+      day: clampedDay,
+      iso,
+      key: `${year}-${pad2(month)}`,
+      label: `${year}年${month}月`
+    }
+  }
+  const shifted = (delta: number, day: number) => {
+    const base = new Date(now.getFullYear(), now.getMonth() + delta, 1)
+    return makeDate(base.getFullYear(), base.getMonth() + 1, day)
+  }
+  const current = makeDate(now.getFullYear(), now.getMonth() + 1, now.getDate())
+  const prev1 = shifted(-1, 10)
+  const prev2 = shifted(-2, 10)
+  const prevYear = makeDate(now.getFullYear() - 1, now.getMonth() + 1, 10)
+  const toArchiveTx = (
+    id: string,
+    date: typeof current,
+    amountCents: number,
+    note: string
+  ) => ({
+    id,
+    occurredAt: new Date(
+      Date.UTC(date.year, date.month - 1, date.day, 12)
+    ).toISOString(),
+    occurredOn: { year: date.year, month: date.month, day: date.day },
+    type: 'expense',
+    amountCents,
+    category: '在家做饭',
+    note,
+    account: 'Default',
+    currency: 'CNY',
+    source: 'web',
+    createdAt: new Date(
+      Date.UTC(date.year, date.month - 1, date.day, 12)
+    ).toISOString()
+  })
+  const transactions = [
+    toArchiveTx(
+      '99999999-9999-4999-8999-999999999901',
+      current,
+      10000,
+      '本月午餐'
+    ),
+    toArchiveTx(
+      '99999999-9999-4999-8999-999999999902',
+      prev1,
+      5000,
+      '上月晚餐'
+    ),
+    toArchiveTx(
+      '99999999-9999-4999-8999-999999999903',
+      prev2,
+      2500,
+      '前月零食'
+    ),
+    toArchiveTx(
+      '99999999-9999-4999-8999-999999999904',
+      prevYear,
+      1000,
+      '去年同月'
+    )
+  ]
+  const yearCents =
+    10000 +
+    (prev1.year === current.year ? 5000 : 0) +
+    (prev2.year === current.year ? 2500 : 0)
+  return {
+    transactions,
+    current,
+    prev1,
+    prev2,
+    prevYear,
+    yearCents,
+    last3Cents: 17500,
+    customCents: 7500
+  }
+}
+
+async function importRangeFixtures(
+  page: Page,
+  fixtures: ReturnType<typeof rangeFixtures>
+) {
+  await openAccountItem(page, '导入 / 导出数据')
+  const dataDialog = page.getByRole('dialog', { name: '导入 / 导出数据' })
+  await expect(dataDialog).toBeVisible()
+  const archive = {
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    plans: [],
+    periods: [],
+    transactions: fixtures.transactions
+  }
+  await dataDialog.locator('input[type="file"][accept*="json"]').setInputFiles({
+    name: 'range.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(archive))
+  })
+  await expect(dataDialog.getByText(/导入完成：4 条流水/)).toBeVisible()
+  await dataDialog.getByRole('button', { name: '关闭' }).click()
+  const accountDialog = page.getByRole('dialog', { name: '账户' })
+  if (await accountDialog.isVisible()) {
+    await accountDialog.getByRole('button', { name: '关闭' }).click()
+  }
+  await expect(expenseAmount(page)).toContainText('100.00')
+}
+
+test.describe('时间范围统计与明细', () => {
+  test('分类统计支持最近三个月、月度趋势与自定义月份区间', async ({ page }) => {
+    await signUp(page)
+    const fixtures = rangeFixtures()
+    await importRangeFixtures(page, fixtures)
+
+    await page.locator('button[aria-label="查看分类统计"]').click()
+    const dialog = page.getByRole('dialog', { name: '分类统计' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.locator('.stats-total strong')).toContainText('¥100.00')
+
+    await dialog.getByRole('button', { name: '最近三个月' }).click()
+    await expect(dialog.locator('.stats-total strong')).toContainText('¥175.00')
+    await expect(dialog.locator('.trend-panel')).toBeVisible()
+    await expect(dialog.locator('.monthly-trend-row')).toHaveCount(3)
+
+    // 点趋势图中的上月 → 进入该月分类统计
+    await dialog.locator('.monthly-trend-row').nth(1).click()
+    await expect(dialog.locator('.modal-title')).toContainText(
+      `${fixtures.prev1.label}分类统计`
+    )
+    await expect(dialog.getByRole('button', { name: '本月' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    await expect(dialog.locator('.stats-total strong')).toContainText('¥50.00')
+
+    // 自定义区间：先验证起止倒置的错误提示
+    await dialog.getByRole('button', { name: '自定义' }).click()
+    await dialog.getByLabel('开始月份').fill(fixtures.current.key)
+    await dialog.getByLabel('结束月份').fill(fixtures.prev1.key)
+    await expect(dialog.getByText('起始月份不能晚于结束月份')).toBeVisible()
+
+    await dialog.getByLabel('开始月份').fill(fixtures.prev2.key)
+    await dialog.getByLabel('结束月份').fill(fixtures.prev1.key)
+    await expect(dialog.locator('.stats-total strong')).toContainText('¥75.00')
+  })
+
+  test('明细支持跨月折叠、编辑后刷新与预算年度切换', async ({ page }) => {
+    await signUp(page)
+    const fixtures = rangeFixtures()
+    await importRangeFixtures(page, fixtures)
+
+    await page.locator('button[aria-label="查看支出明细"]').click()
+    const detail = page.getByRole('dialog', { name: '收支明细' })
+    await expect(detail).toBeVisible()
+    await expect(detail.locator('.tx-detail-total-amount')).toContainText(
+      '¥100.00'
+    )
+
+    await detail.getByRole('button', { name: '最近三个月' }).click()
+    await expect(detail.locator('.tx-detail-total-amount')).toContainText(
+      '¥175.00'
+    )
+    await expect(detail.locator('.month-section-header')).toHaveCount(3)
+    // 最新月份默认展开，其他月份折叠
+    await expect(detail.getByText('本月午餐')).toBeVisible()
+    await expect(detail.getByText('上月晚餐')).toHaveCount(0)
+    await expect(detail.getByText('前月零食')).toHaveCount(0)
+
+    // 展开上月
+    await detail.locator('.month-section-header').nth(1).click()
+    await expect(detail.getByText('上月晚餐')).toBeVisible()
+    await expect(detail.getByText('前月零食')).toHaveCount(0)
+
+    // 在跨月明细中编辑流水，范围数据保持并刷新
+    await detail
+      .locator('button.transaction-row', { hasText: '100.00' })
+      .click()
+    await page.getByPlaceholder('金额').fill('120')
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('.edit-page')).toHaveCount(0)
+    await expect(detail).toBeVisible()
+    await expect(detail.locator('.tx-detail-total-amount')).toContainText(
+      '¥195.00'
+    )
+    await expect(
+      detail.getByRole('button', { name: '最近三个月' })
+    ).toHaveAttribute('aria-pressed', 'true')
+
+    // 自定义月份区间（上月 + 前月）
+    await detail.getByRole('button', { name: '自定义' }).click()
+    await detail.getByLabel('开始月份').fill(fixtures.prev2.key)
+    await detail.getByLabel('结束月份').fill(fixtures.prev1.key)
+    await expect(detail.locator('.tx-detail-total-amount')).toContainText(
+      '¥75.00'
+    )
+    await expect(detail.locator('.month-section-header')).toHaveCount(2)
+
+    // 本年（家庭预算年度），并翻到上一年查看去年同月流水
+    await detail.getByRole('button', { name: '本年' }).click()
+    await expect(detail.locator('.tx-detail-total-amount')).toContainText(
+      `¥${((fixtures.yearCents + 2000) / 100).toFixed(2)}`
+    )
+    await detail.getByRole('button', { name: '上一年' }).click()
+    await expect(detail.locator('.tx-detail-total-amount')).toContainText(
+      '¥10.00'
+    )
+    await expect(detail.getByText('去年同月')).toBeVisible()
+  })
+})

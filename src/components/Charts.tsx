@@ -250,3 +250,51 @@ export const SpendingPieChart = ({
     </div>
   )
 }
+
+export interface MonthlyTrendItem {
+  key: string
+  label: string
+  cents: number
+}
+
+export const MonthlyTrendChart = ({
+  items,
+  onSelectMonth
+}: {
+  items: MonthlyTrendItem[]
+  onSelectMonth?: (key: string) => void
+}) => {
+  const max = Math.max(1, ...items.map((item) => Math.max(0, item.cents)))
+  const years = new Set(items.map((item) => item.key.slice(0, 4)))
+  const multiYear = years.size > 1
+  return (
+    <div className="monthly-trend" role="list" aria-label="月度趋势">
+      {items.map((item) => {
+        const ratio = Math.max(0, item.cents) / max
+        const shortLabel = multiYear
+          ? `${item.key.slice(2, 4)}/${item.key.slice(5)}`
+          : `${Number(item.key.slice(5))}月`
+        return (
+          <button
+            type="button"
+            className="monthly-trend-row"
+            key={item.key}
+            role="listitem"
+            onClick={() => onSelectMonth?.(item.key)}
+          >
+            <span className="monthly-trend-label">{shortLabel}</span>
+            <span className="monthly-trend-track">
+              <span
+                className={`monthly-trend-fill ${item.cents < 0 ? 'negative' : ''}`}
+                style={{ width: `${ratio * 100}%` }}
+              />
+            </span>
+            <span className="monthly-trend-amount">
+              {moneyWithSign(item.cents)}
+            </span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}

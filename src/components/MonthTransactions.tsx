@@ -3,8 +3,8 @@ import { useEffect, useMemo, useRef, useState, type TouchEvent } from 'react'
 import CategoryGlyph from './CategoryGlyph'
 import { displayName, emojiFor } from '../lib/categories'
 import { buildCategoryTree, categoryPath } from '../lib/categoryTree'
-import type { TransactionRecord } from '../lib/budget'
-import type { MonthData } from '../lib/data'
+import type { BudgetCycleSettings, TransactionRecord } from '../lib/budget'
+import type { CategoryRow } from '../lib/data'
 import { netExpenseCents, sumByType } from '../lib/aggregate'
 import {
   collectTagsInTransactions,
@@ -13,6 +13,8 @@ import {
   tagEmoji
 } from '../lib/tags'
 import {
+  compareDates,
+  isoDate,
   money,
   moneyWithSign,
   monthTitle,
@@ -22,17 +24,34 @@ import {
 } from '../lib/date'
 import {
   groupTransactionsByDay,
-  transactionTimeLabel
+  transactionTimeLabel,
+  type TransactionDayGroup
 } from '../lib/transactions'
+import type { TimeRange, TimeRangePreset } from '../lib/timeRange'
 import { ChevronLeft, ChevronRight, CloseIcon } from './Icons'
 import TagChips from './TagChips'
+import TimeRangeControls from './TimeRangeControls'
 
 type DetailType = 'expense' | 'income'
 
 interface MonthTransactionsProps {
   type: DetailType
+  preset: TimeRangePreset
+  onPresetChange: (preset: TimeRangePreset) => void
   anchor: LocalDate
-  data: MonthData | null
+  rangeAnchor: LocalDate
+  range: TimeRange | null
+  customStart: string
+  customEnd: string
+  customError: string | null
+  onCustomStartChange: (value: string) => void
+  onCustomEndChange: (value: string) => void
+  onPrevYear: () => void
+  onNextYear: () => void
+  canGoNextYear: boolean
+  transactions: TransactionRecord[] | null
+  categories: CategoryRow[]
+  settings: BudgetCycleSettings
   loading: boolean
   error: string | null
   memberNames: Record<string, string>
@@ -47,8 +66,21 @@ interface MonthTransactionsProps {
 
 export default function MonthTransactions({
   type,
+  preset,
+  onPresetChange,
   anchor,
-  data,
+  rangeAnchor,
+  range,
+  customStart,
+  customEnd,
+  customError,
+  onCustomStartChange,
+  onCustomEndChange,
+  onPrevYear,
+  onNextYear,
+  canGoNextYear,
+  transactions,
+  categories,
   loading,
   error,
   memberNames,
@@ -62,28 +94,30 @@ export default function MonthTransactions({
 }: MonthTransactionsProps) {
   const dialogRef = useDialogA11y(onClose)
   const isExpense = type === 'expense'
-  const tree = useMemo(
-    () => buildCategoryTree(data?.categories ?? []),
-    [data?.categories]
-  )
+  const tree = useMemo(() => buildCategoryTree(categories), [categories])
   const items = useMemo(
     () =>
-      (data?.transactions ?? []).filter((transaction) =>
+      (transactions ?? []).filter((transaction) =>
         isExpense
           ? transaction.type === 'expense' || transaction.type === 'refund'
           : transaction.type === 'income'
       ),
-    [data, isExpense]
+    [transactions, isExpense]
   )
   const filterTags = useMemo(
     () => (isExpense ? collectTagsInTransactions(items) : []),
     [items, isExpense]
   )
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
+  const [expandedMonths, setExpandedMonths] = useState<Record<string, boolean>>(
+    {}
+  )
+  const rangeKey = range ? `${isoDate(range.start)}:${isoDate(range.end)}` : ''
 
   useEffect(() => {
     setSelectedTagIds([])
-  }, [anchor.year, anchor.month, anchor.day, type])
+    setExpandedMonths({})
+  }, [rangeKey, type])
 
   useEffect(() => {
     setSelectedTagIds((current) => {
@@ -109,6 +143,30 @@ export default function MonthTransactions({
     () => groupTransactionsByDay(filteredItems),
     [filteredItems]
   )
+  const isMultiMonth = Boolean(range && range.months.length > 1)
+  const monthSections = useMemo(() => {
+    if (!range || !isMultiMonth) return []
+    return [...range.months]
+      .reverse()
+      .map((month) => {
+        const monthItems = filteredItems.filter(
+          (transaction) =>
+            compareDates(transaction.occurredOn, month.start) >= 0 &&
+            compareDates(transaction.occurredOn, month.end) < 0
+        )
+        return {
+          month,
+          items: monthItems,
+          groups: groupTransactionsByDay(monthItems),
+          total: isExpense
+            ? netExpenseCents(monthItems)
+            : sumByType(monthItems, 'income'),
+          count: monthItems.length
+        }
+      })
+      .filter((section) => section.items.length > 0)
+  }, [range, isMultiMonth, filteredItems, isExpense])
+
   const filterActive = selectedTagIds.length > 0
   const toggleTagFilter = (tagId: string) => {
     setSelectedTagIds((current) =>
@@ -117,10 +175,13 @@ export default function MonthTransactions({
         : [...current, tagId]
     )
   }
+  const toggleMonth = (key: string, current: boolean) => {
+    setExpandedMonths((existing) => ({ ...existing, [key]: !current }))
+  }
   const touchStart = useRef<{ x: number; y: number } | null>(null)
 
   const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
-    if (event.touches.length !== 1) {
+    if (preset !== 'month' || event.touches.length !== 1) {
       touchStart.current = null
       return
     }
@@ -133,7 +194,9 @@ export default function MonthTransactions({
   const handleTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
     const start = touchStart.current
     touchStart.current = null
-    if (!start || event.changedTouches.length !== 1) return
+    if (preset !== 'month' || !start || event.changedTouches.length !== 1) {
+      return
+    }
 
     const dx = event.changedTouches[0].clientX - start.x
     const dy = event.changedTouches[0].clientY - start.y
@@ -146,6 +209,86 @@ export default function MonthTransactions({
       onNext()
     }
   }
+
+  const renderDayGroup = (group: TransactionDayGroup) => {
+    const dayTotal = isExpense
+      ? netExpenseCents(group.items)
+      : sumByType(group.items, 'income')
+    return (
+      <div className="day-group" key={group.key}>
+        <div className="day-header">
+          <span>
+            {shortDateLabel(group.date)} {weekdayLabel(group.date)}
+          </span>
+          <span className="day-totals">
+            <span className={isExpense ? 'expense' : 'income'}>
+              合计 {moneyWithSign(dayTotal)}
+            </span>
+          </span>
+        </div>
+        <div className="day-card">
+          {group.items.map((transaction) => {
+            const recorder = transaction.createdBy
+              ? memberNames[transaction.createdBy]
+              : ''
+            const editable = canEditTransaction(transaction)
+            // Refunds appear in the expense detail with a `+`
+            // sign so the listed rows add up to the net total.
+            const positive = !isExpense || transaction.type === 'refund'
+            const row = transaction.categoryId
+              ? (tree.byId.get(transaction.categoryId) ?? null)
+              : null
+            const content = (
+              <>
+                {row ? (
+                  <CategoryGlyph row={row} />
+                ) : (
+                  <CategoryGlyph emoji={emojiFor(transaction.category)} />
+                )}
+                <div className="transaction-main">
+                  <span>
+                    {transaction.note ||
+                      (row
+                        ? categoryPath(tree, row)
+                        : displayName(transaction.category))}
+                  </span>
+                  <span className="muted small">
+                    {transactionTimeLabel(transaction.occurredAt)}
+                    {recorder ? ` · ${recorder}` : ''}
+                    {transaction.pending ? ' · 待同步' : ''}
+                  </span>
+                  {isExpense && <TagChips tags={transaction.tags ?? []} />}
+                </div>
+                <span
+                  className={`transaction-amount ${positive ? 'income' : ''}`}
+                >
+                  {positive ? '+' : '-'}¥{money(transaction.amountCents)}
+                </span>
+                {editable && <span className="row-chevron">›</span>}
+              </>
+            )
+
+            return editable ? (
+              <button
+                type="button"
+                className="transaction-row editable"
+                key={transaction.id}
+                onClick={() => onEditTransaction(transaction)}
+              >
+                {content}
+              </button>
+            ) : (
+              <div className="transaction-row" key={transaction.id}>
+                {content}
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    )
+  }
+
+  const periodWord = preset === 'month' ? '这个月' : '这个时间段'
 
   return (
     <div
@@ -172,26 +315,46 @@ export default function MonthTransactions({
       </div>
 
       <div className="modal-body">
-        <div className="tx-detail-month">
-          <button
-            type="button"
-            className="round-button"
-            onClick={onPrev}
-            aria-label="上个月"
-          >
-            <ChevronLeft />
-          </button>
-          <span className="tx-detail-month-label">{monthTitle(anchor)}</span>
-          <button
-            type="button"
-            className="round-button"
-            onClick={onNext}
-            disabled={!canGoNext}
-            aria-label="下个月"
-          >
-            <ChevronRight />
-          </button>
-        </div>
+        <TimeRangeControls
+          preset={preset}
+          onChange={onPresetChange}
+          yearLabel={preset === 'year' && range ? range.label : null}
+          onPrevYear={onPrevYear}
+          onNextYear={onNextYear}
+          canGoNextYear={canGoNextYear}
+          customStart={customStart}
+          customEnd={customEnd}
+          onCustomStartChange={onCustomStartChange}
+          onCustomEndChange={onCustomEndChange}
+          customError={customError}
+        />
+
+        {range && preset !== 'month' && preset !== 'year' && (
+          <p className="muted small tx-detail-range-label">{range.label}</p>
+        )}
+
+        {preset === 'month' && (
+          <div className="tx-detail-month">
+            <button
+              type="button"
+              className="round-button"
+              onClick={onPrev}
+              aria-label="上个月"
+            >
+              <ChevronLeft />
+            </button>
+            <span className="tx-detail-month-label">{monthTitle(anchor)}</span>
+            <button
+              type="button"
+              className="round-button"
+              onClick={onNext}
+              disabled={!canGoNext}
+              aria-label="下个月"
+            >
+              <ChevronRight />
+            </button>
+          </div>
+        )}
 
         {error && (
           <div className="alert error tx-detail-error" role="alert">
@@ -206,11 +369,11 @@ export default function MonthTransactions({
           </div>
         )}
 
-        {loading ? (
+        {!range ? null : loading ? (
           <p className="tx-detail-state" role="status">
             正在加载…
           </p>
-        ) : data ? (
+        ) : transactions ? (
           <>
             <div className="tx-detail-total-card">
               <span className="tx-detail-total-label">
@@ -286,106 +449,67 @@ export default function MonthTransactions({
               </section>
             )}
 
-            {groups.length === 0 ? (
+            {isMultiMonth ? (
+              monthSections.length === 0 ? (
+                <p className="muted empty-state">
+                  {items.length > 0 && filterActive
+                    ? '没有符合所选标签的流水'
+                    : isExpense
+                      ? `${periodWord}还没有支出记录`
+                      : `${periodWord}还没有收入记录`}
+                </p>
+              ) : (
+                <section className="records detail-records month-sections">
+                  {monthSections.map((section, index) => {
+                    const key = section.month.key
+                    const expanded = expandedMonths[key] ?? index === 0
+                    return (
+                      <div className="month-section" key={key}>
+                        <button
+                          type="button"
+                          className="month-section-header"
+                          aria-expanded={expanded}
+                          onClick={() => toggleMonth(key, expanded)}
+                        >
+                          <span className="month-section-title">
+                            {section.month.label}
+                          </span>
+                          <span className="month-section-meta">
+                            <span className={isExpense ? 'expense' : 'income'}>
+                              {moneyWithSign(section.total)}
+                            </span>
+                            <span className="muted small">
+                              {section.count} 笔
+                            </span>
+                          </span>
+                          <span
+                            className="month-section-chevron"
+                            aria-hidden="true"
+                          >
+                            {expanded ? '▾' : '▸'}
+                          </span>
+                        </button>
+                        {expanded && (
+                          <div className="month-section-body">
+                            {section.groups.map(renderDayGroup)}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </section>
+              )
+            ) : groups.length === 0 ? (
               <p className="muted empty-state">
                 {items.length > 0 && filterActive
                   ? '没有符合所选标签的流水'
                   : isExpense
-                    ? '这个月还没有支出记录'
-                    : '这个月还没有收入记录'}
+                    ? `${periodWord}还没有支出记录`
+                    : `${periodWord}还没有收入记录`}
               </p>
             ) : (
               <section className="records detail-records">
-                {groups.map((group) => {
-                  const dayTotal = isExpense
-                    ? netExpenseCents(group.items)
-                    : sumByType(group.items, 'income')
-                  return (
-                    <div className="day-group" key={group.key}>
-                      <div className="day-header">
-                        <span>
-                          {shortDateLabel(group.date)}{' '}
-                          {weekdayLabel(group.date)}
-                        </span>
-                        <span className="day-totals">
-                          <span className={isExpense ? 'expense' : 'income'}>
-                            合计 {moneyWithSign(dayTotal)}
-                          </span>
-                        </span>
-                      </div>
-                      <div className="day-card">
-                        {group.items.map((transaction) => {
-                          const recorder = transaction.createdBy
-                            ? memberNames[transaction.createdBy]
-                            : ''
-                          const editable = canEditTransaction(transaction)
-                          // Refunds appear in the expense detail with a `+`
-                          // sign so the listed rows add up to the net total.
-                          const positive =
-                            !isExpense || transaction.type === 'refund'
-                          const row = transaction.categoryId
-                            ? (tree.byId.get(transaction.categoryId) ?? null)
-                            : null
-                          const content = (
-                            <>
-                              {row ? (
-                                <CategoryGlyph row={row} />
-                              ) : (
-                                <CategoryGlyph
-                                  emoji={emojiFor(transaction.category)}
-                                />
-                              )}
-                              <div className="transaction-main">
-                                <span>
-                                  {transaction.note ||
-                                    (row
-                                      ? categoryPath(tree, row)
-                                      : displayName(transaction.category))}
-                                </span>
-                                <span className="muted small">
-                                  {transactionTimeLabel(transaction.occurredAt)}
-                                  {recorder ? ` · ${recorder}` : ''}
-                                </span>
-                                {isExpense && (
-                                  <TagChips tags={transaction.tags ?? []} />
-                                )}
-                              </div>
-                              <span
-                                className={`transaction-amount ${
-                                  positive ? 'income' : ''
-                                }`}
-                              >
-                                {positive ? '+' : '-'}¥
-                                {money(transaction.amountCents)}
-                              </span>
-                              {editable && (
-                                <span className="row-chevron">›</span>
-                              )}
-                            </>
-                          )
-
-                          return editable ? (
-                            <button
-                              type="button"
-                              className="transaction-row editable"
-                              key={transaction.id}
-                              onClick={() => onEditTransaction(transaction)}
-                            >
-                              {content}
-                            </button>
-                          ) : (
-                            <div
-                              className="transaction-row"
-                              key={transaction.id}
-                            >
-                              {content}
-                            </div>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  )
-                })}
+                {groups.map(renderDayGroup)}
               </section>
             )}
           </>

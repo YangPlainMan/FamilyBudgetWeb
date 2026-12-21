@@ -970,6 +970,17 @@ const attachTagsToTransactions = async (
   })
 }
 
+/** Loads live transactions for [start, end) with household tags attached. */
+export const loadTransactionsRange = async (
+  householdId: string,
+  start: LocalDate,
+  end: LocalDate,
+  tags: TagRow[]
+): Promise<TransactionRecord[]> => {
+  const rows = await loadTransactions(householdId, start, end)
+  return attachTagsToTransactions(householdId, rows, tags)
+}
+
 /**
  * Category rollover for the selected month. Annual transactions are indexed by
  * canonical category once, so each category budget walks only its own rows

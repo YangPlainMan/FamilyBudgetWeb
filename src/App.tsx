@@ -28,8 +28,10 @@ import OutboxPanel from './components/OutboxPanel'
 import ReminderSettings from './components/ReminderSettings'
 import {
   compareDates,
+  daysInMonth,
   isoDate,
   isoDateTime,
+  makeDate,
   monthTitle,
   parseLocalDate,
   sameDate,
@@ -48,6 +50,7 @@ import {
   loadMembers,
   loadMemberships,
   loadMonth,
+  loadTransactionsRange,
   materializeRecurringOccurrence,
   restoreTransaction,
   settingsFromHousehold,
@@ -62,6 +65,7 @@ import {
   type MonthData
 } from './lib/data'
 import {
+  annualPeriod,
   categoryKey,
   defaultSettings,
   monthlyPeriod,
@@ -72,12 +76,19 @@ import {
   type TransactionInput,
   type TransactionRecord
 } from './lib/budget'
+import type { TagRow } from './lib/tags'
 import {
   clearUserCache,
   readUserCache,
   writeBootstrapCache,
   writeMonthCache
 } from './lib/cache'
+import {
+  buildTimeRange,
+  defaultCustomKeys,
+  type TimeRange,
+  type TimeRangePreset
+} from './lib/timeRange'
 import {
   buildOptimisticTransaction,
   clearUserOutbox,
@@ -122,9 +133,16 @@ type DetailType = 'expense' | 'income'
 
 interface DetailState {
   type: DetailType
-  /** Start date of the budget period shown by the detail page. */
+  preset: TimeRangePreset
+  /** Anchor month for single-month detail navigation. */
   anchor: LocalDate
-  data: MonthData | null
+  /** Anchor used for previous/next budget year navigation. */
+  rangeAnchor: LocalDate
+  customStart: string
+  customEnd: string
+  range: TimeRange | null
+  customError: string | null
+  transactions: TransactionRecord[] | null
   loading: boolean
   error: string | null
 }
@@ -224,8 +242,9 @@ export default function App() {
   // previous/next taps advance from this ref instead of the stale loaded month.
   const intendedPeriod = useRef<LocalDate | null>(null)
   const householdRef = useRef<Household | null>(null)
-  const detailAnchorRef = useRef<LocalDate | null>(null)
+  const detailRef = useRef<DetailState | null>(null)
   const detailSeq = useRef(0)
+  const tagsRef = useRef<TagRow[]>([])
   const homeSeq = useRef(0)
   const dataHouseholdRef = useRef<string | null>(null)
   const swRegistration = useRef<ServiceWorkerRegistration | null>(null)
@@ -272,6 +291,14 @@ export default function App() {
   }, [selected])
 
   useEffect(() => {
+    detailRef.current = detail
+  }, [detail])
+
+  useEffect(() => {
+    tagsRef.current = data?.tags ?? []
+  }, [data?.tags])
+
+  useEffect(() => {
     householdRef.current = household
   }, [household])
 
@@ -279,7 +306,6 @@ export default function App() {
     // A detail page only ever shows the active household's data. Close it when
     // the session or household changes so no stale rows can remain on screen.
     detailSeq.current += 1
-    detailAnchorRef.current = null
     setDetail(null)
   }, [session?.user.id, household?.id])
 
@@ -594,31 +620,63 @@ export default function App() {
     [session?.user.id]
   )
 
-  const loadDetailMonth = useCallback(
-    async (anchor: LocalDate, options: { silent?: boolean } = {}) => {
+  const loadDetailState = useCallback(
+    async (base: DetailState, options: { silent?: boolean } = {}) => {
       const active = householdRef.current
       if (!active) return
-      // Detail navigation is independent from Home. Guard each request so only
-      // the last requested month can land on screen.
-      detailAnchorRef.current = anchor
+      const rangeResult = buildTimeRange({
+        preset: base.preset,
+        anchor: base.anchor,
+        rangeAnchor: base.rangeAnchor,
+        customStart: base.customStart,
+        customEnd: base.customEnd,
+        settings: settingsFromHousehold(active)
+      })
+      if (!rangeResult.ok) {
+        detailSeq.current += 1
+        setDetail((current) =>
+          current
+            ? {
+                ...current,
+                ...base,
+                range: null,
+                customError: rangeResult.error,
+                transactions: null,
+                loading: false,
+                error: null
+              }
+            : current
+        )
+        return
+      }
+      const range = rangeResult.range
       const seq = ++detailSeq.current
       setDetail((current) => {
         if (!current) return current
+        const next = { ...current, ...base, range, customError: null }
         if (options.silent) {
-          // Keep the current rows while the label is unchanged.
-          return { ...current, anchor, error: null }
+          return { ...next, loading: false, error: null }
         }
-        return { ...current, anchor, data: null, loading: true, error: null }
+        return { ...next, transactions: null, loading: true, error: null }
       })
       try {
-        // Deliberately no writeMonthCache: the detail page must not overwrite
-        // the single-month cache Home relies on.
-        const next = await loadMonth(active, anchor, { includeAnnual: false })
+        const rows = await loadTransactionsRange(
+          active.id,
+          range.start,
+          range.end,
+          tagsRef.current
+        )
         if (seq !== detailSeq.current) return
         if (householdRef.current?.id !== active.id) return
         setDetail((current) =>
           current
-            ? { ...current, anchor, data: next, loading: false, error: null }
+            ? {
+                ...current,
+                range,
+                transactions: rows,
+                loading: false,
+                error: null
+              }
             : current
         )
       } catch (err) {
@@ -627,6 +685,7 @@ export default function App() {
           current
             ? {
                 ...current,
+                range,
                 loading: false,
                 error: err instanceof Error ? err.message : String(err)
               }
@@ -636,6 +695,12 @@ export default function App() {
     },
     []
   )
+
+  const refreshDetailSilent = useCallback(async () => {
+    const current = detailRef.current
+    if (!current) return
+    await loadDetailState(current, { silent: true })
+  }, [loadDetailState])
 
   const flushOutbox = useCallback(async () => {
     const userId = session?.user?.id
@@ -677,13 +742,10 @@ export default function App() {
     }
     if (changed) {
       await refresh(selectedRef.current)
-      const detailAnchor = detailAnchorRef.current
-      if (detailAnchor) {
-        await loadDetailMonth(detailAnchor, { silent: true })
-      }
+      if (detailRef.current) await refreshDetailSilent()
       setNotice('离线记录已同步到云端')
     }
-  }, [session?.user?.id, online, refresh, loadDetailMonth])
+  }, [session?.user?.id, online, refresh, refreshDetailSilent])
 
   useEffect(() => {
     const handleOnline = () => {
@@ -776,11 +838,9 @@ export default function App() {
       window.clearTimeout(timer)
       timer = window.setTimeout(() => {
         void refresh(selectedRef.current)
-        const detailAnchor = detailAnchorRef.current
-        if (detailAnchor) {
-          // Silent refresh: keep rows visible while the month label is
-          // unchanged, and let the request sequence ignore stale responses.
-          void loadDetailMonth(detailAnchor, { silent: true })
+        if (detailRef.current) {
+          // Silent refresh: keep rows visible while reloading the active range.
+          void refreshDetailSilent()
         }
         void refreshMembers()
       }, 450)
@@ -883,7 +943,7 @@ export default function App() {
     refresh,
     refreshMembers,
     refreshHousehold,
-    loadDetailMonth
+    refreshDetailSilent
   ])
 
   // Opening an invite link joins after login and switches to that household.
@@ -961,49 +1021,118 @@ export default function App() {
       loadedStart &&
       sameDate(loadedStart, anchor)
     )
-    detailAnchorRef.current = anchor
-    detailSeq.current += 1
-    setDetail({
-      type,
+    const custom = defaultCustomKeys(anchor, settings)
+    const rangeResult = buildTimeRange({
+      preset: 'month',
       anchor,
-      data: reuse ? data : null,
+      settings
+    })
+    detailSeq.current += 1
+    const base: DetailState = {
+      type,
+      preset: 'month',
+      anchor,
+      rangeAnchor: anchor,
+      customStart: custom.customStart,
+      customEnd: custom.customEnd,
+      range: rangeResult.ok ? rangeResult.range : null,
+      customError: rangeResult.ok ? null : rangeResult.error,
+      transactions: reuse && data ? data.transactions : null,
       loading: !reuse,
       error: null
-    })
-    if (!reuse) void loadDetailMonth(anchor)
+    }
+    setDetail(base)
+    if (!reuse) void loadDetailState(base)
   }
 
   const closeDetail = () => {
     detailSeq.current += 1
-    detailAnchorRef.current = null
     setDetail(null)
   }
 
+  const goDetailMonth = (nextAnchor: LocalDate) => {
+    const current = detailRef.current
+    if (!current) return
+    void loadDetailState({
+      ...current,
+      preset: 'month',
+      anchor: nextAnchor
+    })
+  }
+
   const goDetailPrev = () => {
-    const anchor = detailAnchorRef.current
-    if (!anchor) return
+    const current = detailRef.current
+    if (!current) return
     const previous = previousMonthlyPeriod(
-      monthlyPeriod(anchor, settings),
+      monthlyPeriod(current.anchor, settings),
       settings
     )
-    void loadDetailMonth(previous.start)
+    goDetailMonth(previous.start)
   }
 
   const goDetailNext = () => {
-    const anchor = detailAnchorRef.current
-    if (!anchor) return
+    const current = detailRef.current
+    if (!current) return
+    const anchor = current.anchor
     if (compareDates(anchor, currentPeriod.start) >= 0) return
     const next = nextMonthlyPeriod(monthlyPeriod(anchor, settings), settings)
     if (compareDates(next.start, currentPeriod.start) <= 0) {
-      void loadDetailMonth(next.start)
+      goDetailMonth(next.start)
     }
   }
 
   const retryDetail = () => {
-    const anchor = detailAnchorRef.current
-    if (!anchor) return
-    void loadDetailMonth(anchor)
+    const current = detailRef.current
+    if (current) void loadDetailState(current)
   }
+
+  const handleDetailPreset = (preset: TimeRangePreset) => {
+    const current = detailRef.current
+    if (!current) return
+    void loadDetailState({ ...current, preset })
+  }
+
+  const handleDetailCustomStart = (value: string) => {
+    const current = detailRef.current
+    if (!current) return
+    void loadDetailState({ ...current, customStart: value })
+  }
+
+  const handleDetailCustomEnd = (value: string) => {
+    const current = detailRef.current
+    if (!current) return
+    void loadDetailState({ ...current, customEnd: value })
+  }
+
+  const handleDetailYear = (delta: number) => {
+    const current = detailRef.current
+    if (!current) return
+    const base = current.rangeAnchor
+    const nextYear = base.year + delta
+    const nextDate = makeDate(
+      nextYear,
+      base.month,
+      Math.min(base.day, daysInMonth(nextYear, base.month))
+    )
+    void loadDetailState({ ...current, rangeAnchor: nextDate })
+  }
+
+  const detailNextYearAnchor = detail
+    ? makeDate(
+        detail.rangeAnchor.year + 1,
+        detail.rangeAnchor.month,
+        Math.min(
+          detail.rangeAnchor.day,
+          daysInMonth(detail.rangeAnchor.year + 1, detail.rangeAnchor.month)
+        )
+      )
+    : null
+  const canGoNextDetailYear = detailNextYearAnchor
+    ? compareDates(
+        annualPeriod(detailNextYearAnchor, settings).start,
+        annualPeriod(todayLocal(), settings).start
+      ) <= 0
+    : false
 
   const email = session?.user.email ?? '未登录'
   const fallbackName = email.includes('@') ? email.split('@')[0] : '我'
@@ -1135,10 +1264,7 @@ export default function App() {
           current.version
         )
         await refresh(selected)
-        const detailAnchor = detailAnchorRef.current
-        if (detailAnchor) {
-          await loadDetailMonth(detailAnchor, { silent: true })
-        }
+        if (detailRef.current) await refreshDetailSilent()
         setEditing(null)
         return
       } catch (err) {
@@ -1191,10 +1317,7 @@ export default function App() {
       try {
         await deleteTransaction(current.id)
         await refresh(selected)
-        const detailAnchor = detailAnchorRef.current
-        if (detailAnchor) {
-          await loadDetailMonth(detailAnchor, { silent: true })
-        }
+        if (detailRef.current) await refreshDetailSilent()
         setEditing(null)
         setUndoDelete({ id: current.id, transaction: current })
         return
@@ -1226,10 +1349,7 @@ export default function App() {
       try {
         await restoreTransaction(target.id)
         await refresh(selected)
-        const detailAnchor = detailAnchorRef.current
-        if (detailAnchor) {
-          await loadDetailMonth(detailAnchor, { silent: true })
-        }
+        if (detailRef.current) await refreshDetailSilent()
         return
       } catch (err) {
         if (!isNetworkError(err)) {
@@ -1454,7 +1574,6 @@ export default function App() {
     setShowAdd(false)
     setCategoryDetail(null)
     detailSeq.current += 1
-    detailAnchorRef.current = null
     setDetail(null)
     setEditing(null)
     homeSeq.current += 1
@@ -1584,13 +1703,12 @@ export default function App() {
       {currentScreen === 'stats' && (
         <Suspense fallback={pageFallback}>
           <Stats
-            transactions={data.transactions}
+            household={household}
+            anchor={viewPeriod.start}
+            settings={settings}
+            initialTransactions={data.transactions}
             categories={data.categories}
-            title={
-              isCurrent
-                ? '本月分类统计'
-                : `${monthTitle(viewPeriod.start)}分类统计`
-            }
+            tags={data.tags ?? []}
             onClose={popScreen}
           />
         </Suspense>
@@ -1707,8 +1825,22 @@ export default function App() {
       {detail && (
         <MonthTransactions
           type={detail.type}
+          preset={detail.preset}
+          onPresetChange={handleDetailPreset}
           anchor={detail.anchor}
-          data={detail.data}
+          rangeAnchor={detail.rangeAnchor}
+          range={detail.range}
+          customStart={detail.customStart}
+          customEnd={detail.customEnd}
+          customError={detail.customError}
+          onCustomStartChange={handleDetailCustomStart}
+          onCustomEndChange={handleDetailCustomEnd}
+          onPrevYear={() => handleDetailYear(-1)}
+          onNextYear={() => handleDetailYear(1)}
+          canGoNextYear={canGoNextDetailYear}
+          transactions={detail.transactions}
+          categories={data.categories}
+          settings={settings}
           loading={detail.loading}
           error={detail.error}
           memberNames={memberNames}

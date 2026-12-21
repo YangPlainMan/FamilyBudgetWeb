@@ -1,36 +1,132 @@
 import { useDialogA11y } from '../lib/useDialogA11y'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   buildCategoryTree,
   categorySpendingByParent
 } from '../lib/categoryTree'
-import type { CategoryRow } from '../lib/data'
+import {
+  loadTransactionsRange,
+  type CategoryRow,
+  type Household
+} from '../lib/data'
+import type { BudgetCycleSettings, TransactionRecord } from '../lib/budget'
 import { netExpenseCents } from '../lib/aggregate'
 import { tagColor, tagEmoji, tagSpendingStats } from '../lib/tags'
-import { money, moneyWithSign } from '../lib/date'
-import type { TransactionRecord } from '../lib/budget'
-import { SpendingBarChart, SpendingPieChart } from './Charts'
+import type { TagRow } from '../lib/tags'
+import { annualPeriod, monthlyPeriod } from '../lib/budget'
+import {
+  compareDates,
+  daysInMonth,
+  isoDate,
+  makeDate,
+  money,
+  moneyWithSign,
+  todayLocal,
+  type LocalDate
+} from '../lib/date'
+import {
+  buildTimeRange,
+  defaultCustomKeys,
+  type TimeRangePreset
+} from '../lib/timeRange'
+import { MonthlyTrendChart, SpendingBarChart, SpendingPieChart } from './Charts'
+import TimeRangeControls from './TimeRangeControls'
 import { CloseIcon } from './Icons'
 
 interface StatsProps {
-  transactions: TransactionRecord[]
+  household: Household
+  anchor: LocalDate
+  settings: BudgetCycleSettings
+  initialTransactions: TransactionRecord[]
   categories: CategoryRow[]
-  title: string
+  tags: TagRow[]
   onClose: () => void
 }
 
 export default function Stats({
-  transactions,
+  household,
+  anchor,
+  settings,
+  initialTransactions,
   categories,
-  title,
+  tags,
   onClose
 }: StatsProps) {
   const dialogRef = useDialogA11y(onClose)
+  const [preset, setPreset] = useState<TimeRangePreset>('month')
+  const [monthAnchor, setMonthAnchor] = useState(anchor)
+  const [rangeAnchor, setRangeAnchor] = useState(anchor)
+  const initialCustom = defaultCustomKeys(anchor, settings)
+  const [customStart, setCustomStart] = useState(initialCustom.customStart)
+  const [customEnd, setCustomEnd] = useState(initialCustom.customEnd)
   const [mode, setMode] = useState<'category' | 'tag'>('category')
   const [chart, setChart] = useState<'bar' | 'pie'>('bar')
+  const [transactions, setTransactions] =
+    useState<TransactionRecord[]>(initialTransactions)
+  const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [retryTick, setRetryTick] = useState(0)
+  const cacheRef = useRef(new Map<string, TransactionRecord[]>())
   const tree = useMemo(() => buildCategoryTree(categories), [categories])
-  // Chart items are parents; each parent is the net expense rollup of its
-  // descendant leaves. Transactions without a taxonomy match fall under 其他.
+
+  const rangeResult = useMemo(
+    () =>
+      buildTimeRange({
+        preset,
+        anchor: monthAnchor,
+        rangeAnchor,
+        customStart,
+        customEnd,
+        settings
+      }),
+    [preset, monthAnchor, rangeAnchor, customStart, customEnd, settings]
+  )
+  const range = rangeResult.ok ? rangeResult.range : null
+  const customError = rangeResult.ok ? null : rangeResult.error
+
+  const initialMonthStart = monthlyPeriod(anchor, settings)
+  const rangeKey = range ? `${isoDate(range.start)}:${isoDate(range.end)}` : ''
+
+  useEffect(() => {
+    if (!range) return
+    const isInitialMonth =
+      range.preset === 'month' &&
+      compareDates(range.start, initialMonthStart.start) === 0
+    if (isInitialMonth) {
+      cacheRef.current.set(rangeKey, initialTransactions)
+      setTransactions(initialTransactions)
+      setLoading(false)
+      setLoadError(null)
+      return
+    }
+    const cached = cacheRef.current.get(rangeKey)
+    if (cached) {
+      setTransactions(cached)
+      setLoading(false)
+      setLoadError(null)
+      return
+    }
+    let cancelled = false
+    setLoading(true)
+    setLoadError(null)
+    loadTransactionsRange(household.id, range.start, range.end, tags)
+      .then((rows) => {
+        if (cancelled) return
+        cacheRef.current.set(rangeKey, rows)
+        setTransactions(rows)
+        setLoading(false)
+      })
+      .catch((err) => {
+        if (cancelled) return
+        setLoading(false)
+        setLoadError(err instanceof Error ? err.message : String(err))
+      })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rangeKey, retryTick])
+
   const items = useMemo(
     () =>
       categorySpendingByParent(transactions, tree)
@@ -55,6 +151,57 @@ export default function Stats({
   // Same net definition as Home and the expense detail: expense - refund.
   const total = useMemo(() => netExpenseCents(transactions), [transactions])
   const tagStats = useMemo(() => tagSpendingStats(transactions), [transactions])
+  const isMultiMonth = Boolean(range && range.months.length > 1)
+  const trendItems = useMemo(() => {
+    if (!range || range.months.length <= 1) return []
+    return range.months.map((month) => ({
+      key: month.key,
+      label: month.label,
+      cents: netExpenseCents(
+        transactions.filter(
+          (transaction) =>
+            compareDates(transaction.occurredOn, month.start) >= 0 &&
+            compareDates(transaction.occurredOn, month.end) < 0
+        )
+      )
+    }))
+  }, [range, transactions])
+
+  const currentYearStart = annualPeriod(todayLocal(), settings).start
+  const nextYearAnchor = () =>
+    makeDate(
+      rangeAnchor.year + 1,
+      rangeAnchor.month,
+      Math.min(
+        rangeAnchor.day,
+        daysInMonth(rangeAnchor.year + 1, rangeAnchor.month)
+      )
+    )
+  const prevYearAnchor = () =>
+    makeDate(
+      rangeAnchor.year - 1,
+      rangeAnchor.month,
+      Math.min(
+        rangeAnchor.day,
+        daysInMonth(rangeAnchor.year - 1, rangeAnchor.month)
+      )
+    )
+  const canGoNextYear =
+    compareDates(
+      annualPeriod(nextYearAnchor(), settings).start,
+      currentYearStart
+    ) <= 0
+
+  const goToMonth = (key: string) => {
+    if (!range) return
+    const month = range.months.find((item) => item.key === key)
+    if (!month) return
+    setMonthAnchor(month.start)
+    setPreset('month')
+  }
+
+  const title = `${range ? range.label : '分类统计'}分类统计`
+  const periodWord = preset === 'month' ? '这个月' : '这个时间段'
 
   return (
     <div
@@ -72,24 +219,59 @@ export default function Stats({
       </div>
 
       <div className="modal-body">
+        <TimeRangeControls
+          preset={preset}
+          onChange={setPreset}
+          yearLabel={preset === 'year' && range ? range.label : null}
+          onPrevYear={() => setRangeAnchor(prevYearAnchor())}
+          onNextYear={() => {
+            if (canGoNextYear) setRangeAnchor(nextYearAnchor())
+          }}
+          canGoNextYear={canGoNextYear}
+          customStart={customStart}
+          customEnd={customEnd}
+          onCustomStartChange={setCustomStart}
+          onCustomEndChange={setCustomEnd}
+          customError={customError}
+        />
+
         <div className="segmented stats-mode">
           <button
+            type="button"
             className={mode === 'category' ? 'active' : ''}
+            aria-pressed={mode === 'category'}
             onClick={() => setMode('category')}
           >
             分类
           </button>
           <button
+            type="button"
             className={mode === 'tag' ? 'active' : ''}
+            aria-pressed={mode === 'tag'}
             onClick={() => setMode('tag')}
           >
             标签
           </button>
         </div>
 
-        {mode === 'category' ? (
+        {!range ? null : loading ? (
+          <p className="muted empty-state" role="status">
+            正在加载…
+          </p>
+        ) : loadError ? (
+          <div className="alert error" role="alert">
+            <span>{loadError}</span>{' '}
+            <button
+              type="button"
+              className="text-button accent"
+              onClick={() => setRetryTick((value) => value + 1)}
+            >
+              重试
+            </button>
+          </div>
+        ) : mode === 'category' ? (
           items.length === 0 ? (
-            <p className="muted empty-state">这个月还没有支出记录</p>
+            <p className="muted empty-state">{periodWord}还没有支出记录</p>
           ) : (
             <>
               <div className="stats-total">
@@ -97,15 +279,32 @@ export default function Stats({
                 <strong>{moneyWithSign(total)}</strong>
               </div>
 
+              {isMultiMonth && (
+                <section className="panel trend-panel" aria-label="月度趋势">
+                  <h2 className="section-title">月度趋势</h2>
+                  <p className="muted small">
+                    每月净支出（支出 − 退款），点按月份查看该月统计。
+                  </p>
+                  <MonthlyTrendChart
+                    items={trendItems}
+                    onSelectMonth={goToMonth}
+                  />
+                </section>
+              )}
+
               <div className="segmented">
                 <button
+                  type="button"
                   className={chart === 'bar' ? 'active' : ''}
+                  aria-pressed={chart === 'bar'}
                   onClick={() => setChart('bar')}
                 >
                   柱状图
                 </button>
                 <button
+                  type="button"
                   className={chart === 'pie' ? 'active' : ''}
+                  aria-pressed={chart === 'pie'}
                   onClick={() => setChart('pie')}
                 >
                   饼图
@@ -146,13 +345,15 @@ export default function Stats({
             </>
           )
         ) : tagStats.length === 0 ? (
-          <p className="muted empty-state">这个月还没有带标签的支出记录</p>
+          <p className="muted empty-state">
+            {periodWord}还没有带标签的支出记录
+          </p>
         ) : (
           <>
             <p className="muted small stats-tag-note">
               按标签净支出（支出 −
               退款，不含收入/转账）排序。一笔流水可同时带多个标签，
-              各标签金额可能重叠，标签合计可能大于当月总支出。
+              各标签金额可能重叠，标签合计可能大于{periodWord}总支出。
             </p>
             <section className="panel tag-stats-list" aria-label="标签统计">
               {tagStats.map((stat) => (
