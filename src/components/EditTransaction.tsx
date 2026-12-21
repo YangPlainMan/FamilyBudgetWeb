@@ -8,8 +8,12 @@ interface EditTransactionProps {
   tags: TagRow[]
   userId: string
   householdId: string
-  onSave: (input: TransactionInput) => Promise<void>
+  onSave: (
+    input: TransactionInput,
+    options?: { force?: boolean }
+  ) => Promise<void>
   onDelete: () => Promise<void>
+  onDiscardConflict?: () => Promise<void> | void
   onClose: () => void
 }
 
@@ -21,6 +25,7 @@ export default function EditTransaction({
   householdId,
   onSave,
   onDelete,
+  onDiscardConflict,
   onClose
 }: EditTransactionProps) {
   return (
@@ -33,6 +38,7 @@ export default function EditTransaction({
       initial={transaction}
       onSave={onSave}
       onDelete={onDelete}
+      onDiscardConflict={onDiscardConflict}
       onClose={onClose}
     />
   )

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { userError } from '../lib/errors'
 import { requestPasswordReset, supabase } from '../lib/supabase'
 import {
   clearPasswordResetPending,
@@ -84,7 +85,7 @@ export default function Login({ initialError }: LoginProps) {
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setBusy(false)
     }

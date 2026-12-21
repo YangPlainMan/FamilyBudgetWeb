@@ -18,16 +18,19 @@ import {
   type BudgetCycleSettings
 } from '../lib/budget'
 import { centsFromInput, money, todayLocal } from '../lib/date'
+import { userError } from '../lib/errors'
 import {
   loadMonth,
   saveBudget,
   settingsFromHousehold,
   type CategoryRow,
-  type Household
+  type Household,
+  type HouseholdRole
 } from '../lib/data'
 
 interface BudgetSettingsProps {
   household: Household
+  role: HouseholdRole
   userId: string
   categories: CategoryRow[]
   onClose: () => void
@@ -45,16 +48,20 @@ interface BudgetLeafGroup {
 
 export default function BudgetSettings({
   household,
+  role,
   userId,
   categories,
   onClose,
   onSaved
 }: BudgetSettingsProps) {
   const dialogRef = useDialogA11y(onClose)
+  const canManage = role === 'owner' || role === 'admin'
   const tree = useMemo(() => buildCategoryTree(categories), [categories])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [retryTick, setRetryTick] = useState(0)
   const [monthlyTotal, setMonthlyTotal] = useState('0.00')
   const [annualTotal, setAnnualTotal] = useState('0.00')
   const [amounts, setAmounts] = useState<Record<string, string>>({})
@@ -129,6 +136,13 @@ export default function BudgetSettings({
 
   useEffect(() => {
     let canceled = false
+    if (!canManage) {
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    setLoadFailed(false)
+    setError(null)
     ;(async () => {
       try {
         // includeAnnual is required here: without it the annual snapshot is
@@ -137,6 +151,7 @@ export default function BudgetSettings({
           includeAnnual: true
         })
         if (canceled) return
+        setLoadFailed(false)
         const total = snapshotTotal(data.monthly)
         const annual = snapshotAnnual(data.annual)
         const loadedSettings = settingsFromHousehold(household)
@@ -157,7 +172,10 @@ export default function BudgetSettings({
         }
         setAmounts(nextAmounts)
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err))
+        if (!canceled) {
+          setError(userError(err))
+          setLoadFailed(true)
+        }
       } finally {
         if (!canceled) setLoading(false)
       }
@@ -165,7 +183,7 @@ export default function BudgetSettings({
     return () => {
       canceled = true
     }
-  }, [household])
+  }, [household, canManage, retryTick])
 
   const sumCents = () =>
     Object.values(amounts)
@@ -257,7 +275,7 @@ export default function BudgetSettings({
       )
       onSaved()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
       setBusy(false)
     }
   }
@@ -273,6 +291,28 @@ export default function BudgetSettings({
       current.includes(id)
         ? current.filter((value) => value !== id)
         : [...current, id]
+    )
+  }
+
+  if (!canManage) {
+    return (
+      <div
+        className="modal-page"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="预算设置"
+      >
+        <div className="modal-header">
+          <span className="modal-title">预算设置</span>
+          <button className="text-button accent" onClick={onClose}>
+            关闭
+          </button>
+        </div>
+        <div className="modal-body">
+          <p className="muted">只有所有者/管理员可以修改家庭预算。</p>
+        </div>
+      </div>
     )
   }
 
@@ -299,8 +339,23 @@ export default function BudgetSettings({
       </div>
 
       {loading ? (
+        <div className="modal-body" aria-busy="true">
+          <p className="muted" role="status">
+            加载中…
+          </p>
+        </div>
+      ) : loadFailed ? (
         <div className="modal-body">
-          <p className="muted">加载中…</p>
+          <div className="alert error" role="alert">
+            <span>{error ?? '加载预算失败'}</span>{' '}
+            <button
+              type="button"
+              className="text-button accent"
+              onClick={() => setRetryTick((value) => value + 1)}
+            >
+              重试
+            </button>
+          </div>
         </div>
       ) : (
         <div className="modal-body">
@@ -494,7 +549,11 @@ export default function BudgetSettings({
             </div>
           </section>
 
-          {error && <div className="alert error">{error}</div>}
+          {error && (
+            <div className="alert error" role="alert">
+              {error}
+            </div>
+          )}
         </div>
       )}
     </div>

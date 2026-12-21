@@ -176,7 +176,7 @@ export const outboxCounts = (ops: OutboxOp[]): OutboxCounts => ({
 })
 
 const NETWORK_ERROR_PATTERN =
-  /failed to fetch|load failed|networkerror|network error|fetch failed|internet connection|offline|timeout/i
+  /failed to fetch|load failed|networkerror|network error|fetch failed|internet connection|offline|timeout|网络连接失败|网络错误/i
 
 /** Detects fetch/network failures so callers know to queue instead of failing. */
 export const isNetworkError = (error: unknown): boolean => {

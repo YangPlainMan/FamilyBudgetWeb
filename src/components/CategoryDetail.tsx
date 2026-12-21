@@ -116,6 +116,14 @@ export default function CategoryDetail({
     () => groupTransactionsByDay(filteredItems),
     [filteredItems]
   )
+  const GROUPS_PAGE_SIZE = 25
+  const [visibleGroups, setVisibleGroups] = useState(GROUPS_PAGE_SIZE)
+  const groupsKey = `${categoryKey}:${budget.period.start.year}-${budget.period.start.month}-${budget.period.start.day}:${selectedTagIds.join(',')}`
+  useEffect(() => {
+    setVisibleGroups(GROUPS_PAGE_SIZE)
+  }, [groupsKey])
+  const shownGroups = groups.slice(0, visibleGroups)
+  const remainingGroups = groups.length - shownGroups.length
   const monthlyAvailable = Math.max(
     0,
     rollover?.monthlyAvailableCents ?? budget.amountCents
@@ -270,7 +278,7 @@ export default function CategoryDetail({
         ) : (
           <section className="records detail-records">
             <h2 className="section-title">消费明细</h2>
-            {groups.map((group) => {
+            {shownGroups.map((group) => {
               const dayNet = netExpenseCents(group.items)
               return (
                 <div className="day-group" key={group.key}>
@@ -347,6 +355,17 @@ export default function CategoryDetail({
                 </div>
               )
             })}
+            {remainingGroups > 0 && (
+              <button
+                type="button"
+                className="text-button accent load-more-button"
+                onClick={() =>
+                  setVisibleGroups((count) => count + GROUPS_PAGE_SIZE)
+                }
+              >
+                显示更多（剩余 {remainingGroups} 天）
+              </button>
+            )}
           </section>
         )}
       </div>

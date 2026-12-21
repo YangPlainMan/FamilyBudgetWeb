@@ -121,3 +121,116 @@ export const clearUserCache = (userId: string) => {
     // Ignore.
   }
 }
+
+// ---------------------------------------------------------------------------
+// Time-range data cache (Stats / transaction detail). Persisted per user so
+// previously viewed months/years remain readable while offline.
+
+const RANGE_KEY_PREFIX = 'familybudget.cache.range.v1'
+const RANGE_INDEX_PREFIX = 'familybudget.cache.range-index.v1'
+const MAX_CACHED_RANGES = 12
+
+interface RangeIndexEntry {
+  key: string
+  savedAt: number
+}
+
+const defaultStorage = (): Storage | null =>
+  typeof localStorage === 'undefined' ? null : localStorage
+
+const rangeStorageKey = (
+  userId: string,
+  householdId: string,
+  startIso: string,
+  endIso: string
+) => `${RANGE_KEY_PREFIX}.${householdId}.${startIso}_${endIso}.${userId}`
+
+const rangeIndexKey = (userId: string) => `${RANGE_INDEX_PREFIX}.${userId}`
+
+const readRangeIndex = (
+  userId: string,
+  storage: Storage | null
+): RangeIndexEntry[] => {
+  if (!storage) return []
+  try {
+    const raw = storage.getItem(rangeIndexKey(userId))
+    const parsed = raw ? JSON.parse(raw) : []
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (entry): entry is RangeIndexEntry =>
+        Boolean(entry) &&
+        typeof entry.key === 'string' &&
+        typeof entry.savedAt === 'number'
+    )
+  } catch {
+    return []
+  }
+}
+
+const writeRangeIndex = (
+  userId: string,
+  entries: RangeIndexEntry[],
+  storage: Storage | null
+) => {
+  if (!storage) return
+  try {
+    storage.setItem(rangeIndexKey(userId), JSON.stringify(entries))
+  } catch {
+    // Ignore quota/private-mode failures.
+  }
+}
+
+export const readRangeCache = (
+  userId: string,
+  householdId: string,
+  startIso: string,
+  endIso: string,
+  storage: Storage | null = defaultStorage()
+): import('./budget').TransactionRecord[] | null => {
+  if (!storage) return null
+  try {
+    const key = rangeStorageKey(userId, householdId, startIso, endIso)
+    const raw = storage.getItem(key)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { savedAt?: number; rows?: unknown }
+    if (
+      typeof parsed.savedAt !== 'number' ||
+      !isFresh(parsed.savedAt) ||
+      !Array.isArray(parsed.rows)
+    ) {
+      return null
+    }
+    return parsed.rows as import('./budget').TransactionRecord[]
+  } catch {
+    return null
+  }
+}
+
+export const writeRangeCache = (
+  userId: string,
+  householdId: string,
+  startIso: string,
+  endIso: string,
+  rows: import('./budget').TransactionRecord[],
+  storage: Storage | null = defaultStorage()
+) => {
+  if (!storage) return
+  const key = rangeStorageKey(userId, householdId, startIso, endIso)
+  try {
+    storage.setItem(key, JSON.stringify({ savedAt: Date.now(), rows }))
+    const index = readRangeIndex(userId, storage)
+    const next = [
+      ...index.filter((entry) => entry.key !== key),
+      { key, savedAt: Date.now() }
+    ]
+    next.sort((left, right) => left.savedAt - right.savedAt)
+    const kept = next.slice(-MAX_CACHED_RANGES)
+    const keptKeys = new Set(kept.map((entry) => entry.key))
+    for (const entry of index) {
+      if (!keptKeys.has(entry.key)) storage.removeItem(entry.key)
+    }
+    writeRangeIndex(userId, kept, storage)
+  } catch {
+    // Cache is best-effort; ignore quota/private-mode failures.
+  }
+}

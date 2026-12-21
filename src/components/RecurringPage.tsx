@@ -31,6 +31,7 @@ import {
 import { categoryDisplayName } from '../lib/categoryTree'
 import { isLegacyInternalName } from '../lib/categoryTemplate'
 import { useDialogA11y } from '../lib/useDialogA11y'
+import { userError } from '../lib/errors'
 
 interface RecurringPageProps {
   household: Household
@@ -86,6 +87,7 @@ export default function RecurringPage({
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [success, setSuccess] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState<FormState>(emptyForm)
@@ -93,13 +95,16 @@ export default function RecurringPage({
 
   const reload = useCallback(async () => {
     setLoading(true)
+    setLoadFailed(false)
     try {
       const next = await loadRecurringData(household.id)
       setRules(next.rules)
       setOccurrences(next.occurrences)
       setError(null)
+      setLoadFailed(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
+      setLoadFailed(true)
     } finally {
       setLoading(false)
     }
@@ -262,7 +267,7 @@ export default function RecurringPage({
       setTick((value) => value + 1)
       await onChanged()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setBusy(false)
     }
@@ -276,7 +281,7 @@ export default function RecurringPage({
       await reload()
       await onChanged()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setBusy(false)
     }
@@ -292,7 +297,7 @@ export default function RecurringPage({
       await reload()
       await onChanged()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setBusy(false)
     }
@@ -314,7 +319,7 @@ export default function RecurringPage({
       await reload()
       await onChanged()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setBusy(false)
     }
@@ -347,14 +352,26 @@ export default function RecurringPage({
           {busy ? '保存中…' : editingId ? '保存修改' : '添加规则'}
         </button>
       </div>
-      <div className="modal-body recurring-settings">
+      <div className="modal-body recurring-settings" aria-busy={loading}>
         <p className="muted small">
           周期规则用于房租、订阅、工资等固定收支。开启「自动记账」后，到期会在打开应用时自动生成流水；
           关闭时首页会显示「待确认的周期记账」，由你决定记账或跳过。所有日期按自然月计算，月底自动顺延到当月最后一天。
         </p>
         {error && (
           <div className="alert error" role="alert">
-            {error}
+            <span>{error}</span>
+            {!loading && loadFailed && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  className="text-button accent"
+                  onClick={() => void reload()}
+                >
+                  重试
+                </button>
+              </>
+            )}
           </div>
         )}
         {success && (
@@ -615,8 +632,10 @@ export default function RecurringPage({
         <section className="panel">
           <h2 className="section-title">已有周期规则</h2>
           {loading ? (
-            <p className="muted">加载中…</p>
-          ) : rules.length === 0 ? (
+            <p className="muted" role="status">
+              加载中…
+            </p>
+          ) : rules.length === 0 && loadFailed ? null : rules.length === 0 ? (
             <p className="muted">还没有周期规则。</p>
           ) : (
             <div className="recurring-rule-list">

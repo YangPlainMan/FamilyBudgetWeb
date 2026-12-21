@@ -1,4 +1,7 @@
 import { supabase } from './supabase'
+import { userError } from './errors'
+import { fetchAllPages } from './pagination'
+import { validateImportCounts } from './importLimits'
 import { isVersionConflictError, newClientId, type OutboxOp } from './outbox'
 import {
   excludeActivityTransactions,
@@ -142,10 +145,12 @@ const APP_SCOPE: Record<string, BudgetScope> = {
   annual_total: 'annualTotal'
 }
 
-const errorMessage = (error: unknown) =>
+const rawErrorMessage = (error: unknown) =>
   error && typeof error === 'object' && 'message' in error
     ? String((error as { message: unknown }).message)
     : String(error)
+
+const errorMessage = (error: unknown) => userError(error)
 
 const requireData = <T>(data: T | null, error: unknown): T => {
   if (error) throw new Error(errorMessage(error))
@@ -212,11 +217,11 @@ export const loadTags = async (householdId: string): Promise<TagRow[]> => {
 }
 
 const tagMutationError = (error: unknown) => {
-  const message = errorMessage(error)
+  const message = rawErrorMessage(error)
   if (/duplicate key|unique constraint/i.test(message)) {
     return new Error('同一家庭已有同名标签（不区分大小写）')
   }
-  return new Error(message)
+  return new Error(userError(error))
 }
 
 export interface TagMutation {
@@ -861,21 +866,23 @@ const loadTransactions = async (
   start: LocalDate,
   end: LocalDate
 ): Promise<TransactionRecord[]> => {
-  const { data, error } = await supabase
-    .from('transactions')
-    .select(
-      'id, occurred_at, occurred_on, type, amount_cents, category_id, created_by, note, created_at, version, categories(name)'
-    )
-    .eq('household_id', householdId)
-    .is('deleted_at', null)
-    .gte('occurred_on', isoDate(start))
-    .lt('occurred_on', isoDate(end))
-    .order('occurred_on', { ascending: false })
-    .order('created_at', { ascending: false })
+  const data = await fetchAllPages<any>((from, to) =>
+    supabase
+      .from('transactions')
+      .select(
+        'id, occurred_at, occurred_on, type, amount_cents, category_id, created_by, note, created_at, version, categories(name)'
+      )
+      .eq('household_id', householdId)
+      .is('deleted_at', null)
+      .gte('occurred_on', isoDate(start))
+      .lt('occurred_on', isoDate(end))
+      .order('occurred_on', { ascending: false })
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, to)
+  )
 
-  if (error) throw new Error(errorMessage(error))
-
-  return ((data ?? []) as any[]).map((row) => {
+  return (data as any[]).map((row) => {
     const category = Array.isArray(row.categories)
       ? row.categories[0]
       : row.categories
@@ -912,12 +919,16 @@ const loadTransactionTagLinks = async (
 ): Promise<TransactionTagLink[]> => {
   const links: TransactionTagLink[] = []
   for (const batch of chunk([...transactionIds], 200)) {
-    const { data, error } = await supabase
-      .from('transaction_tags')
-      .select('transaction_id, tag_id')
-      .in('transaction_id', batch)
-    if (error) throw new Error(errorMessage(error))
-    for (const row of (data ?? []) as any[]) {
+    const rows = await fetchAllPages<any>((from, to) =>
+      supabase
+        .from('transaction_tags')
+        .select('transaction_id, tag_id')
+        .in('transaction_id', batch)
+        .order('transaction_id', { ascending: true })
+        .order('tag_id', { ascending: true })
+        .range(from, to)
+    )
+    for (const row of rows) {
       if (
         typeof row.transaction_id === 'string' &&
         typeof row.tag_id === 'string'
@@ -1474,30 +1485,31 @@ export const syncOutboxOp = async (
 export const loadRecurringData = async (
   householdId: string
 ): Promise<{ rules: RecurringRule[]; occurrences: RecurringOccurrence[] }> => {
-  const [rulesResult, occurrencesResult] = await Promise.all([
-    supabase
-      .from('recurring_rules')
-      .select(
-        'id, household_id, created_by, name, kind, amount_cents, category_id, note, frequency, day_of_month, weekday, month, start_date, end_date, auto_generate, active, created_at'
-      )
-      .eq('household_id', householdId)
-      .order('created_at'),
-    supabase
-      .from('recurring_occurrences')
-      .select('id, rule_id, occurrence_date, status, transaction_id')
-      .eq('household_id', householdId)
-      .order('occurrence_date', { ascending: false })
-      .limit(2000)
-  ])
-  if (rulesResult.error) throw new Error(errorMessage(rulesResult.error))
-  if (occurrencesResult.error) {
-    throw new Error(errorMessage(occurrencesResult.error))
-  }
-  return {
-    rules: ((rulesResult.data ?? []) as any[]).map(mapRecurringRuleRow),
-    occurrences: ((occurrencesResult.data ?? []) as any[]).map(
-      mapRecurringOccurrenceRow
+  const [ruleRows, occurrenceRows] = await Promise.all([
+    fetchAllPages<any>((from, to) =>
+      supabase
+        .from('recurring_rules')
+        .select(
+          'id, household_id, created_by, name, kind, amount_cents, category_id, note, frequency, day_of_month, weekday, month, start_date, end_date, auto_generate, active, created_at'
+        )
+        .eq('household_id', householdId)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
+    fetchAllPages<any>((from, to) =>
+      supabase
+        .from('recurring_occurrences')
+        .select('id, rule_id, occurrence_date, status, transaction_id')
+        .eq('household_id', householdId)
+        .order('occurrence_date', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, to)
     )
+  ])
+  return {
+    rules: ruleRows.map(mapRecurringRuleRow),
+    occurrences: occurrenceRows.map(mapRecurringOccurrenceRow)
   }
 }
 
@@ -1926,45 +1938,60 @@ export interface ArchiveJson {
 export const exportArchive = async (
   householdId: string
 ): Promise<ArchiveJson> => {
-  const [plansResult, periodsResult, transactionsResult, categories, tags] =
-    await Promise.all([
-      supabase
-        .from('budget_plans')
-        .select('id, scope, category_id, amount_cents, effective_from, active')
-        .eq('household_id', householdId),
-      supabase
-        .from('budget_periods')
-        .select('id, kind, start_date, end_date')
-        .eq('household_id', householdId),
-      supabase
-        .from('transactions')
-        .select(
-          'id, occurred_at, occurred_on, type, amount_cents, category_id, note, created_at'
-        )
-        .eq('household_id', householdId)
-        .is('deleted_at', null)
-        .order('occurred_on'),
+  const [plans, periods, transactionRows, categories, tags] = await Promise.all(
+    [
+      fetchAllPages<any>((from, to) =>
+        supabase
+          .from('budget_plans')
+          .select(
+            'id, scope, category_id, amount_cents, effective_from, active'
+          )
+          .eq('household_id', householdId)
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllPages<any>((from, to) =>
+        supabase
+          .from('budget_periods')
+          .select('id, kind, start_date, end_date')
+          .eq('household_id', householdId)
+          .order('start_date', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllPages<any>((from, to) =>
+        supabase
+          .from('transactions')
+          .select(
+            'id, occurred_at, occurred_on, type, amount_cents, category_id, note, created_at'
+          )
+          .eq('household_id', householdId)
+          .is('deleted_at', null)
+          .order('occurred_on', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
       loadCategories(householdId),
       loadTags(householdId)
-    ])
-
-  if (plansResult.error) throw new Error(errorMessage(plansResult.error))
-  if (periodsResult.error) throw new Error(errorMessage(periodsResult.error))
-  if (transactionsResult.error)
-    throw new Error(errorMessage(transactionsResult.error))
+    ]
+  )
 
   const categoryNames = new Map(categories.map((row) => [row.id, row.name]))
-  const periods = (periodsResult.data ?? []) as any[]
-  const periodIds = periods.map((period) => period.id)
+  const periodIds = (periods as any[]).map((period) => period.id)
   let instanceRows: any[] = []
 
-  if (periodIds.length > 0) {
-    const { data, error } = await supabase
-      .from('budget_instances')
-      .select('id, period_id, scope, category_id, amount_cents, source_plan_id')
-      .in('period_id', periodIds)
-    if (error) throw new Error(errorMessage(error))
-    instanceRows = (data ?? []) as any[]
+  for (const periodBatch of chunk(periodIds, 100)) {
+    const rows = await fetchAllPages<any>((from, to) =>
+      supabase
+        .from('budget_instances')
+        .select(
+          'id, period_id, scope, category_id, amount_cents, source_plan_id'
+        )
+        .in('period_id', periodBatch)
+        .order('id', { ascending: true })
+        .range(from, to)
+    )
+    instanceRows.push(...rows)
   }
 
   const budgetsByPeriod = new Map<string, any[]>()
@@ -1974,8 +2001,7 @@ export const exportArchive = async (
     budgetsByPeriod.set(row.period_id, list)
   }
 
-  const transactionRows = (transactionsResult.data ?? []) as any[]
-  const transactionIds = transactionRows.map((row) => row.id)
+  const transactionIds = (transactionRows as any[]).map((row) => row.id)
   const tagLinks =
     transactionIds.length > 0
       ? await loadTransactionTagLinks(transactionIds)
@@ -2010,7 +2036,7 @@ export const exportArchive = async (
           }))
         }
       : {}),
-    plans: ((plansResult.data ?? []) as any[]).map((row) => ({
+    plans: (plans as any[]).map((row) => ({
       id: row.id,
       scope: APP_SCOPE[row.scope] ?? 'monthlyTotal',
       ...(row.category_id
@@ -2114,6 +2140,11 @@ export const importArchive = async (
   }
 
   const archiveTransactions = (archive.transactions ?? []) as any[]
+  validateImportCounts({
+    transactions: archiveTransactions.length,
+    plans: Array.isArray(archive.plans) ? archive.plans.length : 0,
+    periods: Array.isArray(archive.periods) ? archive.periods.length : 0
+  })
   const archiveTagDefinitions = Array.isArray((archive as any).tags)
     ? ((archive as any).tags as any[])
     : []

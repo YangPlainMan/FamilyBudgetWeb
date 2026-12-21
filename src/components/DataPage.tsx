@@ -9,6 +9,13 @@ import {
 } from '../lib/data'
 import { archiveFromCSVFiles, transactionsToExternalCsv } from '../lib/csv'
 import { DownloadIcon, UploadIcon } from './Icons'
+import { userError } from '../lib/errors'
+import {
+  MAX_IMPORT_FILE_BYTES,
+  MAX_IMPORT_FILES,
+  MAX_IMPORT_TOTAL_BYTES,
+  validateImportFileSize
+} from '../lib/importLimits'
 
 interface DataPageProps {
   household: Household
@@ -43,12 +50,14 @@ export default function DataPage({
   const dialogRef = useDialogA11y(onClose)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const csvInputRef = useRef<HTMLInputElement | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<
+    'json-export' | 'csv-export' | 'json-import' | 'csv-import' | null
+  >(null)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const exportJson = async () => {
-    setBusy(true)
+    setBusy('json-export')
     setError(null)
     setMessage(null)
     try {
@@ -65,14 +74,14 @@ export default function DataPage({
       URL.revokeObjectURL(url)
       setMessage('JSON 备份已开始下载。')
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
   const exportCsv = async () => {
-    setBusy(true)
+    setBusy('csv-export')
     setError(null)
     setMessage(null)
     try {
@@ -93,18 +102,19 @@ export default function DataPage({
       URL.revokeObjectURL(url)
       setMessage(`已导出 ${archive.transactions.length} 条流水（CSV）。`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
   const importCSV = async (files: File[]) => {
     if (files.length === 0) return
-    setBusy(true)
+    setBusy('csv-import')
     setError(null)
     setMessage(null)
     try {
+      validateImportFileSize(files)
       const documents = await Promise.all(
         files.map(async (file) => ({
           name: file.name,
@@ -122,18 +132,19 @@ export default function DataPage({
           tagImportSummary(result)
       )
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
-      setBusy(false)
+      setBusy(null)
       if (csvInputRef.current) csvInputRef.current.value = ''
     }
   }
 
   const importJson = async (file: File) => {
-    setBusy(true)
+    setBusy('json-import')
     setError(null)
     setMessage(null)
     try {
+      validateImportFileSize([file])
       const text = await file.text()
       const archive = JSON.parse(text) as ArchiveJson
       const result = await importArchive(household.id, userId, archive)
@@ -146,9 +157,9 @@ export default function DataPage({
           tagImportSummary(result)
       )
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
-      setBusy(false)
+      setBusy(null)
       if (inputRef.current) inputRef.current.value = ''
     }
   }
@@ -171,22 +182,27 @@ export default function DataPage({
       <div className="modal-body">
         <section className="panel">
           <h2 className="section-title">完整备份</h2>
-          <button className="wide-button" onClick={exportJson} disabled={busy}>
+          <button
+            className="wide-button"
+            onClick={() => void exportJson()}
+            disabled={busy !== null}
+          >
             <DownloadIcon />
-            导出 JSON 备份（推荐）
+            {busy === 'json-export' ? '正在导出…' : '导出 JSON 备份（推荐）'}
           </button>
           <button
             className="wide-button"
             onClick={() => inputRef.current?.click()}
-            disabled={busy}
+            disabled={busy !== null}
           >
             <UploadIcon />
-            导入 iOS JSON 备份
+            {busy === 'json-import' ? '正在导入…' : '导入 iOS JSON 备份'}
           </button>
           <input
             ref={inputRef}
             type="file"
             accept=".json,application/json"
+            disabled={busy !== null}
             hidden
             onChange={(event) => {
               const file = event.target.files?.[0]
@@ -197,7 +213,9 @@ export default function DataPage({
             JSON 与 iOS App 的备份结构一致，包含流水、预算计划和预算周期快照；
             有标签时还包含标签定义和流水标签名。旧备份没有标签也可正常导入。
             导入是合并模式，不会删除云端已有数据；建议导入前先导出一份。
-            未知标签仅所有者/管理员可自动创建，普通成员会跳过并提示数量。
+            单个文件最多 {Math.round(MAX_IMPORT_FILE_BYTES / 1024 / 1024)} MB，
+            超过上限请拆分后导入；未知标签仅所有者/管理员可自动创建，
+            普通成员会跳过并提示数量。
           </p>
         </section>
 
@@ -206,10 +224,10 @@ export default function DataPage({
           <button
             className="wide-button"
             onClick={() => void exportCsv()}
-            disabled={busy}
+            disabled={busy !== null}
           >
             <DownloadIcon />
-            导出流水 CSV（通用格式）
+            {busy === 'csv-export' ? '正在导出…' : '导出流水 CSV（通用格式）'}
           </button>
           <p className="muted small">
             导出当前家庭全部流水，表头为 Date / Income Or Expenditure / Amount /
@@ -225,16 +243,19 @@ export default function DataPage({
           <button
             className="wide-button"
             onClick={() => csvInputRef.current?.click()}
-            disabled={busy}
+            disabled={busy !== null}
           >
             <UploadIcon />
-            导入 CSV（外部账单 / 本 App 备份）
+            {busy === 'csv-import'
+              ? '正在导入…'
+              : '导入 CSV（外部账单 / 本 App 备份）'}
           </button>
           <input
             ref={csvInputRef}
             type="file"
             accept=".csv,text/csv"
             multiple
+            disabled={busy !== null}
             hidden
             onChange={(event) => {
               const files = Array.from(event.target.files ?? [])
@@ -245,13 +266,29 @@ export default function DataPage({
             外部账单表头：Date / Income Or Expenditure / Amount / Type /
             Remarks； 可包含可选的 Tags 列（分号分隔标签名）。 本 App
             备份支持流水、预算计划、预算周期、账户四类 CSV，可一次多选。
-            导入是合并模式，外部账单会按文件内容生成稳定 ID 去重；
+            导入是合并模式，外部账单会按文件内容生成稳定 ID 去重； 单个文件最多{' '}
+            {Math.round(MAX_IMPORT_FILE_BYTES / 1024 / 1024)} MB， 一次最多{' '}
+            {MAX_IMPORT_FILES} 个文件、合计不超过{' '}
+            {Math.round(MAX_IMPORT_TOTAL_BYTES / 1024 / 1024)} MB；
             未知标签仅所有者/管理员可自动创建，普通成员会跳过并提示数量。
           </p>
         </section>
 
-        {message && <div className="alert success">{message}</div>}
-        {error && <div className="alert error">{error}</div>}
+        {busy && (
+          <div className="alert" role="status">
+            正在处理文件，请稍候…
+          </div>
+        )}
+        {message && (
+          <div className="alert success" role="status">
+            {message}
+          </div>
+        )}
+        {error && (
+          <div className="alert error" role="alert">
+            {error}
+          </div>
+        )}
 
         <section className="panel">
           <h2 className="section-title">云端</h2>

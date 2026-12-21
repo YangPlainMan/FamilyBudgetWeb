@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import CategoryGlyph from './CategoryGlyph'
 import {
   categoryBudgets as categoryBudgetList,
@@ -74,6 +74,7 @@ interface HomeProps {
   settings: BudgetCycleSettings
   isCurrent: boolean
   canGoNext: boolean
+  loading?: boolean
   avatarInitial: string
   memberNames: Record<string, string>
   canManageBudgets: boolean
@@ -100,6 +101,7 @@ export default function Home({
   settings,
   isCurrent,
   canGoNext,
+  loading = false,
   avatarInitial,
   memberNames,
   canManageBudgets,
@@ -356,9 +358,19 @@ export default function Home({
     [groups]
   )
   const title = isCurrent ? '本月' : `${selected.month}月`
+  const RECORDS_PAGE_SIZE = 20
+  const [visibleDayCount, setVisibleDayCount] = useState(RECORDS_PAGE_SIZE)
+  const periodKey = period
+    ? `${period.start.year}-${period.start.month}-${period.start.day}`
+    : `${selected.year}-${selected.month}-${selected.day}`
+  useEffect(() => {
+    setVisibleDayCount(RECORDS_PAGE_SIZE)
+  }, [periodKey])
+  const visibleDayGroups = dayGroups.slice(0, visibleDayCount)
+  const remainingDays = dayGroups.length - visibleDayGroups.length
 
   return (
-    <div className="home">
+    <div className="home" aria-busy={loading}>
       <header className="topbar">
         <button className="avatar" onClick={onOpenAccount} aria-label="账户">
           {avatarInitial}
@@ -366,7 +378,12 @@ export default function Home({
       </header>
 
       <div className="month-header">
-        <button className="round-button" onClick={onPrev} aria-label="上个月">
+        <button
+          className="round-button"
+          onClick={onPrev}
+          disabled={loading}
+          aria-label="上个月"
+        >
           <ChevronLeft />
         </button>
         <div className="month-title">
@@ -379,7 +396,7 @@ export default function Home({
         <button
           className="round-button"
           onClick={onNext}
-          disabled={!canGoNext}
+          disabled={loading || !canGoNext}
           aria-label="下个月"
         >
           <ChevronRight />
@@ -697,90 +714,105 @@ export default function Home({
         {dayGroups.length === 0 ? (
           <p className="muted">还没有记账记录</p>
         ) : (
-          dayGroups.map((group) => {
-            return (
-              <div className="day-group" key={group.key}>
-                <div className="day-header">
-                  <span>
-                    {shortDateLabel(group.date)} {weekdayLabel(group.date)}
-                  </span>
-                  <span className="day-totals">
-                    <span className="expense">
-                      ↑ {moneyWithSign(group.expenseCents)}
+          <>
+            {visibleDayGroups.map((group) => {
+              return (
+                <div className="day-group" key={group.key}>
+                  <div className="day-header">
+                    <span>
+                      {shortDateLabel(group.date)} {weekdayLabel(group.date)}
                     </span>
-                    <span className="income">↓ {money(group.incomeCents)}</span>
-                  </span>
-                </div>
-                <div className="day-card">
-                  {group.items.map((transaction) => {
-                    const editable = canEditTransaction(transaction)
-                    const refund = transaction.type === 'refund'
-                    const transfer = transaction.type === 'transfer'
-                    const positive = transaction.type === 'income' || refund
-                    const categoryRow = transaction.categoryId
-                      ? (tree.byId.get(transaction.categoryId) ?? null)
-                      : null
-                    const content = (
-                      <>
-                        {categoryRow ? (
-                          <CategoryGlyph row={categoryRow} />
-                        ) : (
-                          <CategoryGlyph
-                            emoji={emojiFor(transaction.category)}
-                          />
-                        )}
-                        <div className="transaction-main">
-                          <span>
-                            {categoryRow
-                              ? categoryPath(tree, categoryRow)
-                              : displayName(transaction.category)}
-                          </span>
-                          <span className="muted small">
-                            {transactionTimeLabel(transaction.occurredAt)}
-                            {transaction.createdBy &&
-                            memberNames[transaction.createdBy]
-                              ? ` · ${memberNames[transaction.createdBy]}`
-                              : ''}
-                            {transaction.pending ? ' · 待同步' : ''}
-                          </span>
-                          {transaction.type !== 'income' && (
-                            <TagChips
-                              tags={transaction.tags ?? []}
-                              limit={2}
-                              compact
+                    <span className="day-totals">
+                      <span className="expense">
+                        ↑ {moneyWithSign(group.expenseCents)}
+                      </span>
+                      <span className="income">
+                        ↓ {money(group.incomeCents)}
+                      </span>
+                    </span>
+                  </div>
+                  <div className="day-card">
+                    {group.items.map((transaction) => {
+                      const editable = canEditTransaction(transaction)
+                      const refund = transaction.type === 'refund'
+                      const transfer = transaction.type === 'transfer'
+                      const positive = transaction.type === 'income' || refund
+                      const categoryRow = transaction.categoryId
+                        ? (tree.byId.get(transaction.categoryId) ?? null)
+                        : null
+                      const content = (
+                        <>
+                          {categoryRow ? (
+                            <CategoryGlyph row={categoryRow} />
+                          ) : (
+                            <CategoryGlyph
+                              emoji={emojiFor(transaction.category)}
                             />
                           )}
-                        </div>
-                        <span
-                          className={`transaction-amount ${
-                            positive ? 'income' : transfer ? 'transfer' : ''
-                          }`}
-                        >
-                          {positive ? '+' : transfer ? '' : '-'}¥
-                          {money(transaction.amountCents)}
-                        </span>
-                        {editable && <span className="row-chevron">›</span>}
-                      </>
-                    )
+                          <div className="transaction-main">
+                            <span>
+                              {categoryRow
+                                ? categoryPath(tree, categoryRow)
+                                : displayName(transaction.category)}
+                            </span>
+                            <span className="muted small">
+                              {transactionTimeLabel(transaction.occurredAt)}
+                              {transaction.createdBy &&
+                              memberNames[transaction.createdBy]
+                                ? ` · ${memberNames[transaction.createdBy]}`
+                                : ''}
+                              {transaction.pending ? ' · 待同步' : ''}
+                            </span>
+                            {transaction.type !== 'income' && (
+                              <TagChips
+                                tags={transaction.tags ?? []}
+                                limit={2}
+                                compact
+                              />
+                            )}
+                          </div>
+                          <span
+                            className={`transaction-amount ${
+                              positive ? 'income' : transfer ? 'transfer' : ''
+                            }`}
+                          >
+                            {positive ? '+' : transfer ? '' : '-'}¥
+                            {money(transaction.amountCents)}
+                          </span>
+                          {editable && <span className="row-chevron">›</span>}
+                        </>
+                      )
 
-                    return editable ? (
-                      <button
-                        className="transaction-row editable"
-                        key={transaction.id}
-                        onClick={() => onEditTransaction(transaction)}
-                      >
-                        {content}
-                      </button>
-                    ) : (
-                      <div className="transaction-row" key={transaction.id}>
-                        {content}
-                      </div>
-                    )
-                  })}
+                      return editable ? (
+                        <button
+                          className="transaction-row editable"
+                          key={transaction.id}
+                          onClick={() => onEditTransaction(transaction)}
+                        >
+                          {content}
+                        </button>
+                      ) : (
+                        <div className="transaction-row" key={transaction.id}>
+                          {content}
+                        </div>
+                      )
+                    })}
+                  </div>
                 </div>
-              </div>
-            )
-          })
+              )
+            })}
+            {remainingDays > 0 && (
+              <button
+                type="button"
+                className="text-button accent load-more-button"
+                onClick={() =>
+                  setVisibleDayCount((count) => count + RECORDS_PAGE_SIZE)
+                }
+              >
+                显示更多（剩余 {remainingDays} 天）
+              </button>
+            )}
+          </>
         )}
       </section>
 

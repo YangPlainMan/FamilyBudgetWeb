@@ -23,6 +23,7 @@ import {
   todayLocal
 } from '../lib/date'
 import { useDialogA11y } from '../lib/useDialogA11y'
+import { userError } from '../lib/errors'
 
 interface ActivityPageProps {
   household: Household
@@ -63,6 +64,7 @@ export default function ActivityPage({
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [success, setSuccess] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState<FormState>(emptyForm)
@@ -70,11 +72,14 @@ export default function ActivityPage({
 
   const reload = useCallback(async () => {
     setLoading(true)
+    setLoadFailed(false)
     try {
       setActivities(await loadActivities(household.id))
       setError(null)
+      setLoadFailed(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
+      setLoadFailed(true)
     } finally {
       setLoading(false)
     }
@@ -166,7 +171,7 @@ export default function ActivityPage({
       setTick((value) => value + 1)
       await onChanged()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setBusy(false)
     }
@@ -181,7 +186,7 @@ export default function ActivityPage({
       await reload()
       await onChanged()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setBusy(false)
     }
@@ -204,7 +209,7 @@ export default function ActivityPage({
       await reload()
       await onChanged()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setBusy(false)
     }
@@ -307,7 +312,7 @@ export default function ActivityPage({
           {busy ? '保存中…' : editingId ? '保存修改' : '添加活动'}
         </button>
       </div>
-      <div className="modal-body recurring-settings">
+      <div className="modal-body recurring-settings" aria-busy={loading}>
         <p className="muted small">
           活动预算用于过年回家、旅行、装修等一次性集中支出：
           给活动设置预算和起止日期，并绑定一个标签（例如「2027春节回家」）；
@@ -318,7 +323,19 @@ export default function ActivityPage({
         </p>
         {error && (
           <div className="alert error" role="alert">
-            {error}
+            <span>{error}</span>
+            {!loading && loadFailed && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  className="text-button accent"
+                  onClick={() => void reload()}
+                >
+                  重试
+                </button>
+              </>
+            )}
           </div>
         )}
         {success && (
@@ -445,8 +462,11 @@ export default function ActivityPage({
         <section className="panel">
           <h2 className="section-title">进行中的活动</h2>
           {loading ? (
-            <p className="muted">加载中…</p>
-          ) : activeActivities.length === 0 ? (
+            <p className="muted" role="status">
+              加载中…
+            </p>
+          ) : activeActivities.length === 0 &&
+            loadFailed ? null : activeActivities.length === 0 ? (
             <p className="muted">还没有进行中的活动预算。</p>
           ) : (
             <div className="recurring-rule-list">

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { userError } from '../lib/errors'
 import { supabase } from '../lib/supabase'
 
 interface ResetPasswordProps {
@@ -39,7 +40,7 @@ export default function ResetPassword({
       setMessage('密码已更新，正在进入账本…')
       onDone()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setBusy(false)
     }

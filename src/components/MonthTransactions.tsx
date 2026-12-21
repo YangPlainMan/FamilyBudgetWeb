@@ -1,5 +1,12 @@
 import { useDialogA11y } from '../lib/useDialogA11y'
-import { useEffect, useMemo, useRef, useState, type TouchEvent } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type TouchEvent
+} from 'react'
 import CategoryGlyph from './CategoryGlyph'
 import { displayName, emojiFor } from '../lib/categories'
 import { buildCategoryTree, categoryPath } from '../lib/categoryTree'
@@ -33,6 +40,33 @@ import TagChips from './TagChips'
 import TimeRangeControls from './TimeRangeControls'
 
 type DetailType = 'expense' | 'income'
+
+function PaginatedDayGroups({
+  groups,
+  renderGroup
+}: {
+  groups: TransactionDayGroup[]
+  renderGroup: (group: TransactionDayGroup) => ReactNode
+}) {
+  const PAGE_SIZE = 25
+  const [visible, setVisible] = useState(PAGE_SIZE)
+  const shown = groups.slice(0, visible)
+  const remaining = groups.length - shown.length
+  return (
+    <>
+      {shown.map(renderGroup)}
+      {remaining > 0 && (
+        <button
+          type="button"
+          className="text-button accent load-more-button"
+          onClick={() => setVisible((count) => count + PAGE_SIZE)}
+        >
+          显示更多（剩余 {remaining} 天）
+        </button>
+      )}
+    </>
+  )
+}
 
 interface MonthTransactionsProps {
   type: DetailType
@@ -297,6 +331,7 @@ export default function MonthTransactions({
       aria-modal="true"
       aria-label="收支明细"
       className="modal-page tx-detail"
+      aria-busy={loading}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
@@ -491,7 +526,11 @@ export default function MonthTransactions({
                         </button>
                         {expanded && (
                           <div className="month-section-body">
-                            {section.groups.map(renderDayGroup)}
+                            <PaginatedDayGroups
+                              key={`${rangeKey}:${section.month.key}`}
+                              groups={section.groups}
+                              renderGroup={renderDayGroup}
+                            />
                           </div>
                         )}
                       </div>
@@ -509,7 +548,11 @@ export default function MonthTransactions({
               </p>
             ) : (
               <section className="records detail-records">
-                {groups.map(renderDayGroup)}
+                <PaginatedDayGroups
+                  key={`${rangeKey}:${type}`}
+                  groups={groups}
+                  renderGroup={renderDayGroup}
+                />
               </section>
             )}
           </>

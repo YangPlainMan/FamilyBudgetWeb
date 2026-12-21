@@ -87,4 +87,19 @@ describe('category-scoped import guards', () => {
     ).rejects.toThrow('预算分类 budget-1缺少分类')
     expect(state.writes).toEqual([])
   })
+
+  it('rejects archives above the transaction count limit before writing', async () => {
+    state.writes.length = 0
+    const huge = Array.from({ length: 20001 }, () => ({}))
+    await expect(
+      importArchive('household-1', 'user-1', {
+        schemaVersion: 1,
+        exportedAt: '2026-12-14T00:00:00Z',
+        transactions: huge,
+        plans: [],
+        periods: []
+      } as ArchiveJson)
+    ).rejects.toThrow('导入流水超过 20000 条上限')
+    expect(state.writes).toEqual([])
+  })
 })

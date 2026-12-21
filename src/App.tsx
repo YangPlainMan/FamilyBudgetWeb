@@ -11,6 +11,7 @@ import type { Session } from '@supabase/supabase-js'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { supabase } from './lib/supabase'
 import { clearUserPins } from './lib/categoryPins'
+import { userError } from './lib/errors'
 import {
   clearPasswordResetPending,
   hasRecentPasswordResetPending,
@@ -79,13 +80,16 @@ import {
 import type { TagRow } from './lib/tags'
 import {
   clearUserCache,
+  readRangeCache,
   readUserCache,
   writeBootstrapCache,
-  writeMonthCache
+  writeMonthCache,
+  writeRangeCache
 } from './lib/cache'
 import {
   buildTimeRange,
   defaultCustomKeys,
+  transactionInRange,
   type TimeRange,
   type TimeRangePreset
 } from './lib/timeRange'
@@ -230,6 +234,8 @@ export default function App() {
   const [showOutbox, setShowOutbox] = useState(false)
   const [syncingOutbox, setSyncingOutbox] = useState(false)
   const [recurringBusyKey, setRecurringBusyKey] = useState<string | null>(null)
+  const [bootstrapRetry, setBootstrapRetry] = useState(0)
+  const [autoRecurringTick, setAutoRecurringTick] = useState(0)
   const flushingOutbox = useRef(false)
   const autoRecurringSignature = useRef<string | null>(null)
   const recoveryLink = useRef(recoveryLinkPresent())
@@ -245,6 +251,7 @@ export default function App() {
   const detailRef = useRef<DetailState | null>(null)
   const detailSeq = useRef(0)
   const tagsRef = useRef<TagRow[]>([])
+  const userIdRef = useRef<string | null>(null)
   const homeSeq = useRef(0)
   const dataHouseholdRef = useRef<string | null>(null)
   const swRegistration = useRef<ServiceWorkerRegistration | null>(null)
@@ -297,6 +304,10 @@ export default function App() {
   useEffect(() => {
     tagsRef.current = data?.tags ?? []
   }, [data?.tags])
+
+  useEffect(() => {
+    userIdRef.current = session?.user.id ?? null
+  }, [session?.user.id])
 
   useEffect(() => {
     householdRef.current = household
@@ -483,6 +494,7 @@ export default function App() {
     // Render the last known household/month immediately, then revalidate in
     // the background. This makes reopening the installed PWA feel instant.
     const cached = readUserCache(session.user.id)
+    let cachedDataApplied = false
     if (cached) {
       applyHousehold(cached.bootstrap)
       const cachedSettings = settingsFromHousehold(cached.bootstrap.household)
@@ -503,11 +515,28 @@ export default function App() {
       ) {
         setData(cached.month.data)
         dataHouseholdRef.current = cached.bootstrap.household.id
+        cachedDataApplied = true
         // The month cache is written after category edits and may be newer than
         // the bootstrap cache; prefer it so the offline picker shows the tree.
         if (cached.month.data.categories?.length) {
           setCategories(cached.month.data.categories)
         }
+      }
+    }
+
+    const offlineNow =
+      typeof navigator !== 'undefined' && navigator.onLine === false
+    if (offlineNow) {
+      if (!cached) {
+        setError(
+          '当前处于离线状态。首次打开或清除缓存后需要联网一次完成初始化。'
+        )
+      } else if (!cachedDataApplied) {
+        setError('当前处于离线状态，且没有本月的本地缓存。联网后可继续使用。')
+      }
+      setLoading(false)
+      return () => {
+        canceled = true
       }
     }
 
@@ -524,7 +553,11 @@ export default function App() {
         applyHousehold(result)
       } catch (err) {
         if (!canceled) {
-          setError(err instanceof Error ? err.message : String(err))
+          const offlineAfter =
+            typeof navigator !== 'undefined' && navigator.onLine === false
+          if (!(offlineAfter && cachedDataApplied)) {
+            setError(userError(err))
+          }
         }
       } finally {
         if (!canceled) setLoading(false)
@@ -534,7 +567,7 @@ export default function App() {
     return () => {
       canceled = true
     }
-  }, [session?.user.id])
+  }, [session?.user.id, bootstrapRetry])
 
   // Automatic session loss (token expiry, sign-out from another tab) must also
   // drop account-scoped keys. Wait for auth to settle so the initial anonymous
@@ -551,10 +584,11 @@ export default function App() {
 
   const refreshMembers = useCallback(async () => {
     if (!household || !session?.user) return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
     try {
       setMembers(await loadMembers(household.id, session.user.id))
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     }
   }, [household, session?.user.id])
 
@@ -564,6 +598,7 @@ export default function App() {
 
   const refreshHousehold = useCallback(async () => {
     if (!session?.user) return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
     try {
       const list = await loadMemberships(session.user.id)
       setMemberships(list)
@@ -582,7 +617,7 @@ export default function App() {
       applyHousehold(result)
       setNotice('你已不在原家庭，已创建新的个人家庭')
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     }
   }, [session?.user.id, household?.id])
 
@@ -590,6 +625,7 @@ export default function App() {
     async (anchor: LocalDate) => {
       const active = householdRef.current
       if (!active) return
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return
       // Rapid previous/next taps can resolve out of order. Only the latest
       // request may update the home month.
       const seq = ++homeSeq.current
@@ -612,7 +648,7 @@ export default function App() {
         }
       } catch (err) {
         if (seq !== homeSeq.current) return
-        setError(err instanceof Error ? err.message : String(err))
+        setError(userError(err))
       } finally {
         if (seq === homeSeq.current) setLoading(false)
       }
@@ -651,14 +687,31 @@ export default function App() {
       }
       const range = rangeResult.range
       const seq = ++detailSeq.current
+      const startIso = isoDate(range.start)
+      const endIso = isoDate(range.end)
+      const userId = userIdRef.current
+      const cached = userId
+        ? readRangeCache(userId, active.id, startIso, endIso)
+        : null
       setDetail((current) => {
         if (!current) return current
         const next = { ...current, ...base, range, customError: null }
         if (options.silent) {
           return { ...next, loading: false, error: null }
         }
+        if (cached) {
+          return {
+            ...next,
+            transactions: cached,
+            loading: false,
+            error: null
+          }
+        }
         return { ...next, transactions: null, loading: true, error: null }
       })
+      const offlineNow =
+        typeof navigator !== 'undefined' && navigator.onLine === false
+      if (cached && offlineNow) return
       try {
         const rows = await loadTransactionsRange(
           active.id,
@@ -668,6 +721,9 @@ export default function App() {
         )
         if (seq !== detailSeq.current) return
         if (householdRef.current?.id !== active.id) return
+        if (userId) {
+          writeRangeCache(userId, active.id, startIso, endIso, rows)
+        }
         setDetail((current) =>
           current
             ? {
@@ -687,9 +743,34 @@ export default function App() {
                 ...current,
                 range,
                 loading: false,
-                error: err instanceof Error ? err.message : String(err)
+                error: cached ? null : userError(err)
               }
             : current
+        )
+      }
+    },
+    []
+  )
+
+  const updateDetailLocal = useCallback(
+    (updater: (transactions: TransactionRecord[]) => TransactionRecord[]) => {
+      const current = detailRef.current
+      if (!current?.transactions || !current.range) return
+      const nextTransactions = updater(current.transactions).filter(
+        (transaction) => transactionInRange(transaction, current.range!)
+      )
+      const next = { ...current, transactions: nextTransactions }
+      detailRef.current = next
+      setDetail(next)
+      const userId = userIdRef.current
+      const householdId = householdRef.current?.id
+      if (userId && householdId) {
+        writeRangeCache(
+          userId,
+          householdId,
+          isoDate(current.range.start),
+          isoDate(current.range.end),
+          nextTransactions
         )
       }
     },
@@ -731,7 +812,7 @@ export default function App() {
           setOutbox(
             updateOutboxOp(userId, op.id, {
               status: 'error',
-              error: err instanceof Error ? err.message : String(err)
+              error: userError(err)
             })
           )
         }
@@ -751,6 +832,8 @@ export default function App() {
     const handleOnline = () => {
       setOnline(true)
       void flushOutbox()
+      void refresh(selectedRef.current)
+      void refreshMembers()
     }
     const handleOffline = () => setOnline(false)
     window.addEventListener('online', handleOnline)
@@ -759,7 +842,7 @@ export default function App() {
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
     }
-  }, [flushOutbox])
+  }, [flushOutbox, refresh, refreshMembers])
 
   useEffect(() => {
     if (!session?.user) {
@@ -789,15 +872,18 @@ export default function App() {
       todayLocal()
     ).filter((item) => item.rule.autoGenerate)
     if (autoItems.length === 0) return
-    const signature = `${household.id}:${autoItems
+    const batch = autoItems.slice(0, 30)
+    const signature = `${household.id}:${batch
       .map((item) => `${item.rule.id}:${isoDate(item.date)}`)
       .join(',')}`
     if (autoRecurringSignature.current === signature) return
     autoRecurringSignature.current = signature
     let cancelled = false
+    let retryTimer: number | undefined
     ;(async () => {
       let created = false
-      for (const item of autoItems.slice(0, 30)) {
+      let failures = 0
+      for (const item of batch) {
         if (cancelled) break
         try {
           const result = await materializeRecurringOccurrence(
@@ -806,18 +892,29 @@ export default function App() {
           )
           if (result.created) created = true
         } catch (err) {
-          setError(err instanceof Error ? err.message : String(err))
-          break
+          failures += 1
+          setError(userError(err))
         }
+      }
+      if (!cancelled && failures > 0) {
+        // Leave the signature cleared so a refresh/realtime event or the
+        // timed retry can pick up the remaining due items again.
+        autoRecurringSignature.current = null
       }
       if (!cancelled && created) {
         await refresh(selectedRef.current)
       }
+      if (!cancelled && failures > 0) {
+        retryTimer = window.setTimeout(() => {
+          if (!cancelled) setAutoRecurringTick((value) => value + 1)
+        }, 15_000)
+      }
     })()
     return () => {
       cancelled = true
+      window.clearTimeout(retryTimer)
     }
-  }, [online, household?.id, data, refresh])
+  }, [online, household?.id, data, refresh, autoRecurringTick])
 
   useEffect(() => {
     if (!undoDelete) return
@@ -969,7 +1066,7 @@ export default function App() {
         )
         setNotice(`已加入家庭「${joined?.household.name ?? '新家庭'}」`)
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err))
+        setError(userError(err))
         localStorage.removeItem('familybudget.pendingInvite')
         setPendingInvite(null)
         window.history.replaceState(null, '', window.location.pathname)
@@ -1242,7 +1339,10 @@ export default function App() {
   const canEditTransaction = (transaction: TransactionRecord) =>
     isAdmin || transaction.createdBy === session?.user.id
 
-  const saveEditing = async (input: TransactionInput) => {
+  const saveEditing = async (
+    input: TransactionInput,
+    options: { force?: boolean } = {}
+  ) => {
     const current = editing
     if (!current || !household || !session?.user) throw new Error('流水不存在')
 
@@ -1261,7 +1361,7 @@ export default function App() {
           categories,
           current.categoryId,
           data?.tags ?? [],
-          current.version
+          options.force ? undefined : current.version
         )
         await refresh(selected)
         if (detailRef.current) await refreshDetailSilent()
@@ -1306,8 +1406,19 @@ export default function App() {
         )
       )
     }
+    updateDetailLocal((transactions) =>
+      transactions.map((transaction) =>
+        transaction.id === current.id ? optimistic : transaction
+      )
+    )
     setEditing(null)
     setNotice('离线修改已保存，联网后会自动同步')
+  }
+
+  const discardEditingConflict = async () => {
+    setEditing(null)
+    await refresh(selectedRef.current)
+    if (detailRef.current) await refreshDetailSilent()
   }
 
   const deleteEditing = async () => {
@@ -1336,6 +1447,9 @@ export default function App() {
         (transaction) => transaction.id !== current.id
       )
     )
+    updateDetailLocal((transactions) =>
+      transactions.filter((transaction) => transaction.id !== current.id)
+    )
     setEditing(null)
     setUndoDelete({ id: current.id, transaction: current })
     setNotice('已离线删除，联网后会自动同步')
@@ -1353,7 +1467,7 @@ export default function App() {
         return
       } catch (err) {
         if (!isNetworkError(err)) {
-          setError(err instanceof Error ? err.message : String(err))
+          setError(userError(err))
           return
         }
       }
@@ -1375,6 +1489,13 @@ export default function App() {
         target.transaction,
         ...(data?.transactions ?? [])
       ])
+    }
+    if (target.transaction) {
+      updateDetailLocal((transactions) =>
+        transactions.some((transaction) => transaction.id === target.id)
+          ? transactions
+          : [target.transaction!, ...transactions]
+      )
     }
     setNotice('已离线恢复，联网后会自动同步')
   }
@@ -1427,7 +1548,7 @@ export default function App() {
       await refresh(selected)
       if (result.created) setNotice(`已记入周期项目「${item.rule.name}」`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setRecurringBusyKey(null)
     }
@@ -1444,7 +1565,7 @@ export default function App() {
       await skipRecurringOccurrence(item.rule.id, item.date)
       await refresh(selected)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setRecurringBusyKey(null)
     }
@@ -1511,7 +1632,7 @@ export default function App() {
       applyHousehold(result)
       setNotice(`已切换到「${result.household.name}」`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setLoading(false)
     }
@@ -1617,9 +1738,17 @@ export default function App() {
         {error ? (
           <>
             <p>{error}</p>
-            <button className="primary-button" onClick={signOut}>
-              退出登录
-            </button>
+            <div className="app-loading-actions">
+              <button
+                className="primary-button"
+                onClick={() => setBootstrapRetry((value) => value + 1)}
+              >
+                重试
+              </button>
+              <button className="text-button" onClick={signOut}>
+                退出登录
+              </button>
+            </div>
           </>
         ) : (
           '正在准备家庭账本…'
@@ -1629,7 +1758,7 @@ export default function App() {
   }
 
   return (
-    <div className="app">
+    <div className="app" aria-busy={loading}>
       {!online && (
         <div className="offline-banner" role="status">
           当前处于离线状态：可以继续记账，恢复网络后会自动同步。
@@ -1681,6 +1810,7 @@ export default function App() {
         settings={settings}
         isCurrent={isCurrent}
         canGoNext={canGoNext}
+        loading={loading}
         avatarInitial={avatarInitial}
         memberNames={memberNames}
         canManageBudgets={isAdmin}
@@ -1704,6 +1834,7 @@ export default function App() {
         <Suspense fallback={pageFallback}>
           <Stats
             household={household}
+            userId={session.user.id}
             anchor={viewPeriod.start}
             settings={settings}
             initialTransactions={data.transactions}
@@ -1718,6 +1849,7 @@ export default function App() {
         <Suspense fallback={pageFallback}>
           <BudgetSettings
             household={household}
+            role={role}
             userId={session.user.id}
             categories={categories}
             onClose={popScreen}
@@ -1863,6 +1995,7 @@ export default function App() {
           householdId={household.id}
           onSave={saveEditing}
           onDelete={deleteEditing}
+          onDiscardConflict={discardEditingConflict}
           onClose={() => setEditing(null)}
         />
       )}
@@ -1944,7 +2077,9 @@ export default function App() {
         </div>
       )}
 
-      {loading && <div className="busy-dot" />}
+      {loading && (
+        <div className="busy-dot" role="status" aria-label="正在加载" />
+      )}
     </div>
   )
 }

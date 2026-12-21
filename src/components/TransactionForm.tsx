@@ -1,4 +1,6 @@
 import { useDialogA11y } from '../lib/useDialogA11y'
+import { userError } from '../lib/errors'
+import { isVersionConflictError } from '../lib/outbox'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import CategoryGlyph from './CategoryGlyph'
 import type { CategoryKind } from '../lib/categories'
@@ -43,8 +45,12 @@ interface TransactionFormProps {
   householdId: string
   /** Present when editing an existing transaction. */
   initial?: TransactionRecord
-  onSave: (input: TransactionInput) => Promise<void>
+  onSave: (
+    input: TransactionInput,
+    options?: { force?: boolean }
+  ) => Promise<void>
   onDelete?: () => Promise<void>
+  onDiscardConflict?: () => Promise<void> | void
   onClose: () => void
 }
 
@@ -70,9 +76,14 @@ export default function TransactionForm({
   initial,
   onSave,
   onDelete,
+  onDiscardConflict,
   onClose
 }: TransactionFormProps) {
-  const dialogRef = useDialogA11y(onClose)
+  const [busy, setBusy] = useState(false)
+  const [conflict, setConflict] = useState(false)
+  const dialogRef = useDialogA11y(() => {
+    if (!busy) onClose()
+  })
   const tree = useMemo(() => buildCategoryTree(categories), [categories])
   const [type, setType] = useState<TransactionType>(initial?.type ?? 'expense')
   const [amount, setAmount] = useState(
@@ -88,7 +99,6 @@ export default function TransactionForm({
   const [dateValue, setDateValue] = useState(
     isoDate(initial?.occurredOn ?? todayLocal())
   )
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pins, setPins] = useState<string[]>(() =>
     readPins(userId, householdId)
@@ -230,7 +240,7 @@ export default function TransactionForm({
     }
   }
 
-  const submit = async () => {
+  const submit = async (force = false) => {
     const cents = centsFromInput(amount)
     if (!cents || cents <= 0) {
       setError('请输入有效金额')
@@ -252,17 +262,37 @@ export default function TransactionForm({
     }
     setBusy(true)
     setError(null)
+    setConflict(false)
     try {
-      await onSave({
-        type,
-        amountCents: cents,
-        categoryId,
-        note: note.trim(),
-        occurredOn,
-        tagIds: type === 'income' ? [] : selectedTagIds
-      })
+      await onSave(
+        {
+          type,
+          amountCents: cents,
+          categoryId,
+          note: note.trim(),
+          occurredOn,
+          tagIds: type === 'income' ? [] : selectedTagIds
+        },
+        { force }
+      )
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      const message = userError(err)
+      setError(message)
+      setConflict(
+        isVersionConflictError(err) || /已在其他设备被修改/.test(message)
+      )
+      setBusy(false)
+    }
+  }
+
+  const discardConflict = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      if (onDiscardConflict) await onDiscardConflict()
+      else onClose()
+    } catch (err) {
+      setError(userError(err))
       setBusy(false)
     }
   }
@@ -275,7 +305,7 @@ export default function TransactionForm({
     try {
       await onDelete()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
       setBusy(false)
     }
   }
@@ -289,13 +319,13 @@ export default function TransactionForm({
       aria-label="记一笔 / 编辑流水"
     >
       <div className="modal-header">
-        <button className="text-button" onClick={onClose}>
+        <button className="text-button" onClick={onClose} disabled={busy}>
           取消
         </button>
         <span className="modal-title">{title}</span>
         <button
           className="text-button accent"
-          onClick={() => void submit()}
+          onClick={() => void submit(false)}
           disabled={busy}
         >
           {busy ? '保存中…' : '保存'}
@@ -521,7 +551,31 @@ export default function TransactionForm({
             </button>
           )}
 
-          {error && <div className="alert error">{error}</div>}
+          {error && (
+            <div className="alert error" role="alert">
+              <span>{error}</span>
+              {conflict && (
+                <div className="conflict-actions">
+                  <button
+                    type="button"
+                    className="text-button accent"
+                    disabled={busy}
+                    onClick={() => void submit(true)}
+                  >
+                    用我的覆盖
+                  </button>
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={busy}
+                    onClick={() => void discardConflict()}
+                  >
+                    放弃我的修改
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

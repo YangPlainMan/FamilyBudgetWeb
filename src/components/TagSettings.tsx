@@ -1,4 +1,5 @@
 import { useDialogA11y } from '../lib/useDialogA11y'
+import { userError } from '../lib/errors'
 import { useEffect, useMemo, useState } from 'react'
 import { COLOR_PRESETS, EMOJI_PRESETS } from '../lib/categoryTemplate'
 import {
@@ -59,6 +60,8 @@ export default function TagSettings({
   const [loading, setLoading] = useState(tags.length === 0)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [retryTick, setRetryTick] = useState(0)
   const [success, setSuccess] = useState<string | null>(null)
   const [usage, setUsage] = useState<Record<string, number>>({})
   const [newName, setNewName] = useState('')
@@ -78,16 +81,20 @@ export default function TagSettings({
 
     // An empty prop can mean "not loaded yet" or a household with zero tags.
     setLoading(true)
+    setLoadFailed(false)
+    setError(null)
     ;(async () => {
       try {
         const next = await loadTags(household.id)
         if (!canceled) {
           setRows(next)
+          setLoadFailed(false)
           setLoading(false)
         }
       } catch (err) {
         if (!canceled) {
-          setError(err instanceof Error ? err.message : String(err))
+          setError(userError(err))
+          setLoadFailed(true)
           setLoading(false)
         }
       }
@@ -96,7 +103,7 @@ export default function TagSettings({
     return () => {
       canceled = true
     }
-  }, [tags, household.id])
+  }, [tags, household.id, retryTick])
 
   // Refetch counts whenever rows change (load, tag mutation reload, or a
   // parent refresh/realtime update delivering a fresh tags prop) so link
@@ -149,7 +156,7 @@ export default function TagSettings({
       setSuccess(message)
       return true
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
       return false
     } finally {
       setBusy(null)
@@ -361,7 +368,10 @@ export default function TagSettings({
         <span className="text-button" aria-hidden="true" />
       </div>
 
-      <div className="modal-body category-settings tag-settings">
+      <div
+        className="modal-body category-settings tag-settings"
+        aria-busy={loading}
+      >
         <p className="muted small">
           标签为家庭共享，独立于分类体系，可用于社交、节日、出差、旅行、报销等交叉标记。
           每笔流水最多 5 个标签；名称 1-{TAG_NAME_MAX_LENGTH}{' '}
@@ -369,7 +379,23 @@ export default function TagSettings({
           （已归档名称也保留）。仅所有者/管理员可新增、编辑、归档或恢复，不能删除。
         </p>
 
-        {error && <div className="alert error">{error}</div>}
+        {error && (
+          <div className="alert error" role="alert">
+            <span>{error}</span>
+            {!loading && loadFailed && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  className="text-button accent"
+                  onClick={() => setRetryTick((value) => value + 1)}
+                >
+                  重试
+                </button>
+              </>
+            )}
+          </div>
+        )}
         {success && <div className="alert success">{success}</div>}
 
         <section className="panel">
@@ -391,7 +417,7 @@ export default function TagSettings({
               type="button"
               className="primary-button"
               onClick={() => void addTag()}
-              disabled={busy !== null || !newName.trim()}
+              disabled={busy !== null || loading || !newName.trim()}
             >
               {busy === 'add' ? '添加中…' : '添加标签'}
             </button>
@@ -399,8 +425,10 @@ export default function TagSettings({
         </section>
 
         {loading ? (
-          <p className="muted">加载中…</p>
-        ) : rows.length === 0 ? (
+          <p className="muted" role="status">
+            加载中…
+          </p>
+        ) : rows.length === 0 && loadFailed ? null : rows.length === 0 ? (
           <section className="panel">
             <p className="muted">还没有标签。可以在上方添加第一个标签。</p>
           </section>

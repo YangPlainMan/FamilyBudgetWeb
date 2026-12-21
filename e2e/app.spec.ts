@@ -603,4 +603,50 @@ test.describe('时间范围统计与明细', () => {
     )
     await expect(detail.getByText('去年同月')).toBeVisible()
   })
+
+  test('离线时明细编辑即时更新，已缓存的统计范围可离线查看', async ({
+    page,
+    context
+  }) => {
+    await signUp(page)
+    const fixtures = rangeFixtures()
+    await importRangeFixtures(page, fixtures)
+
+    // Cache the last-3-months stats range while online.
+    await page.locator('button[aria-label="查看分类统计"]').click()
+    const stats = page.getByRole('dialog', { name: '分类统计' })
+    await stats.getByRole('button', { name: '最近三个月' }).click()
+    await expect(stats.locator('.stats-total strong')).toContainText('¥175.00')
+    await stats.getByRole('button', { name: '关闭' }).click()
+
+    await page.locator('button[aria-label="查看支出明细"]').click()
+    const detail = page.getByRole('dialog', { name: '收支明细' })
+    await expect(detail.locator('.tx-detail-total-amount')).toContainText(
+      '¥100.00'
+    )
+
+    await context.setOffline(true)
+    await expect(page.locator('.offline-banner')).toBeVisible()
+    await detail
+      .locator('button.transaction-row', { hasText: '100.00' })
+      .click()
+    await page.getByPlaceholder('金额').fill('120')
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('.edit-page')).toHaveCount(0)
+    await expect(detail).toBeVisible()
+    await expect(detail.locator('.tx-detail-total-amount')).toContainText(
+      '¥120.00'
+    )
+
+    // Reopen Stats while offline: the cached range is shown without error.
+    await detail.getByRole('button', { name: '关闭' }).click()
+    await page.locator('button[aria-label="查看分类统计"]').click()
+    const offlineStats = page.getByRole('dialog', { name: '分类统计' })
+    await offlineStats.getByRole('button', { name: '最近三个月' }).click()
+    await expect(offlineStats.locator('.stats-total strong')).toContainText(
+      '¥175.00'
+    )
+    await expect(offlineStats.locator('.trend-panel')).toBeVisible()
+    await context.setOffline(false)
+  })
 })

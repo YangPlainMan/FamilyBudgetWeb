@@ -1,4 +1,5 @@
 import { useDialogA11y } from '../lib/useDialogA11y'
+import { userError } from '../lib/errors'
 import { useEffect, useMemo, useState } from 'react'
 import CategoryGlyph from './CategoryGlyph'
 import type { CategoryKind } from '../lib/categories'
@@ -63,6 +64,8 @@ export default function CategorySettings({
   const [loading, setLoading] = useState(!categories.length)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [retryTick, setRetryTick] = useState(0)
   const [success, setSuccess] = useState<string | null>(null)
   const [draft, setDraft] = useState<EditDraft | null>(null)
   const [newKind, setNewKind] = useState<CategoryKind>('expense')
@@ -89,16 +92,20 @@ export default function CategorySettings({
     // An empty prop can mean "not loaded yet" or a household with zero
     // categories. Always fetch once so the page cannot stay on 加载中 forever.
     setLoading(true)
+    setLoadFailed(false)
+    setError(null)
     ;(async () => {
       try {
         const next = await loadCategories(household.id)
         if (!canceled) {
           setRows(next)
+          setLoadFailed(false)
           setLoading(false)
         }
       } catch (err) {
         if (!canceled) {
-          setError(err instanceof Error ? err.message : String(err))
+          setError(userError(err))
+          setLoadFailed(true)
           setLoading(false)
         }
       }
@@ -107,7 +114,7 @@ export default function CategorySettings({
     return () => {
       canceled = true
     }
-  }, [categories, household.id])
+  }, [categories, household.id, retryTick])
 
   const reload = async () => {
     const next = await loadCategories(household.id)
@@ -129,7 +136,7 @@ export default function CategorySettings({
       await reload()
       setSuccess(message)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setBusy(null)
     }
@@ -369,18 +376,36 @@ export default function CategorySettings({
         </button>
       </div>
 
-      <div className="modal-body category-settings">
+      <div className="modal-body category-settings" aria-busy={loading}>
         <p className="muted small">
           分类为家庭共享，父子两级。父分类只用于汇总，记账和预算只能选择二级分类；
           最多置顶 8 个常用分类保存在本机。删除请使用归档，历史数据不会改写。
         </p>
 
-        {error && <div className="alert error">{error}</div>}
+        {error && (
+          <div className="alert error" role="alert">
+            <span>{error}</span>
+            {!loading && loadFailed && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  className="text-button accent"
+                  onClick={() => setRetryTick((value) => value + 1)}
+                >
+                  重试
+                </button>
+              </>
+            )}
+          </div>
+        )}
         {success && <div className="alert success">{success}</div>}
 
         {loading ? (
-          <p className="muted">加载中…</p>
-        ) : rows.length === 0 ? (
+          <p className="muted" role="status">
+            加载中…
+          </p>
+        ) : rows.length === 0 && loadFailed ? null : rows.length === 0 ? (
           <section className="panel">
             <p className="muted">还没有分类。可以先“应用推荐分类”。</p>
           </section>
@@ -413,7 +438,7 @@ export default function CategorySettings({
                 <button
                   className="primary-button"
                   onClick={() => void addParent()}
-                  disabled={busy !== null || !newParentName.trim()}
+                  disabled={busy !== null || loading || !newParentName.trim()}
                 >
                   添加父分类
                 </button>

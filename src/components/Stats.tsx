@@ -11,6 +11,8 @@ import {
 } from '../lib/data'
 import type { BudgetCycleSettings, TransactionRecord } from '../lib/budget'
 import { netExpenseCents } from '../lib/aggregate'
+import { readRangeCache, writeRangeCache } from '../lib/cache'
+import { userError } from '../lib/errors'
 import { tagColor, tagEmoji, tagSpendingStats } from '../lib/tags'
 import type { TagRow } from '../lib/tags'
 import { annualPeriod, monthlyPeriod } from '../lib/budget'
@@ -35,6 +37,7 @@ import { CloseIcon } from './Icons'
 
 interface StatsProps {
   household: Household
+  userId: string
   anchor: LocalDate
   settings: BudgetCycleSettings
   initialTransactions: TransactionRecord[]
@@ -45,6 +48,7 @@ interface StatsProps {
 
 export default function Stats({
   household,
+  userId,
   anchor,
   settings,
   initialTransactions,
@@ -89,37 +93,54 @@ export default function Stats({
 
   useEffect(() => {
     if (!range) return
+    const startIso = isoDate(range.start)
+    const endIso = isoDate(range.end)
     const isInitialMonth =
       range.preset === 'month' &&
       compareDates(range.start, initialMonthStart.start) === 0
     if (isInitialMonth) {
       cacheRef.current.set(rangeKey, initialTransactions)
+      writeRangeCache(
+        userId,
+        household.id,
+        startIso,
+        endIso,
+        initialTransactions
+      )
       setTransactions(initialTransactions)
       setLoading(false)
       setLoadError(null)
       return
     }
-    const cached = cacheRef.current.get(rangeKey)
+    const memoryCached = cacheRef.current.get(rangeKey)
+    const cached =
+      memoryCached ?? readRangeCache(userId, household.id, startIso, endIso)
     if (cached) {
+      cacheRef.current.set(rangeKey, cached)
       setTransactions(cached)
       setLoading(false)
       setLoadError(null)
-      return
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return
+      }
+    } else {
+      setLoading(true)
+      setLoadError(null)
     }
     let cancelled = false
-    setLoading(true)
-    setLoadError(null)
     loadTransactionsRange(household.id, range.start, range.end, tags)
       .then((rows) => {
         if (cancelled) return
         cacheRef.current.set(rangeKey, rows)
+        writeRangeCache(userId, household.id, startIso, endIso, rows)
         setTransactions(rows)
         setLoading(false)
+        setLoadError(null)
       })
       .catch((err) => {
         if (cancelled) return
         setLoading(false)
-        setLoadError(err instanceof Error ? err.message : String(err))
+        if (!cached) setLoadError(userError(err))
       })
     return () => {
       cancelled = true
@@ -210,6 +231,7 @@ export default function Stats({
       role="dialog"
       aria-modal="true"
       aria-label="分类统计"
+      aria-busy={loading}
     >
       <div className="modal-header">
         <span className="modal-title">{title}</span>

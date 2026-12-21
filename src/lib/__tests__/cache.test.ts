@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { clearUserCache, readUserCache } from '../cache'
+import {
+  clearUserCache,
+  readRangeCache,
+  readUserCache,
+  writeRangeCache
+} from '../cache'
 import { isDefaultCollapsedCategory } from '../categoryTree'
 import type { CategoryRow } from '../data'
 
@@ -171,5 +176,52 @@ describe('cache version', () => {
     expect(localStorage.getItem('familybudget.categoryPins.v1.u1.h1')).toBe(
       'pins'
     )
+  })
+})
+
+describe('time range cache', () => {
+  const row = {
+    id: 'tx-1',
+    occurredAt: '2026-12-15T08:00:00Z',
+    occurredOn: { year: 2026, month: 12, day: 15 },
+    type: 'expense' as const,
+    amountCents: 100,
+    category: '在家做饭',
+    note: '',
+    account: 'Default',
+    currency: 'CNY',
+    source: 'web',
+    createdAt: '2026-12-15T08:00:00Z',
+    version: 1,
+    tags: []
+  }
+
+  it('persists and reads a range for the same household/user', () => {
+    vi.stubGlobal('localStorage', memoryStorage())
+    writeRangeCache('u1', 'h1', '2026-12-01', '2027-01-01', [row])
+    expect(readRangeCache('u1', 'h1', '2026-12-01', '2027-01-01')).toEqual([
+      row
+    ])
+    expect(readRangeCache('u2', 'h1', '2026-12-01', '2027-01-01')).toBeNull()
+    expect(readRangeCache('u1', 'h2', '2026-12-01', '2027-01-01')).toBeNull()
+  })
+
+  it('keeps at most 12 saved ranges per user and clearUserCache removes them', () => {
+    vi.stubGlobal('localStorage', memoryStorage())
+    for (let index = 0; index < 15; index += 1) {
+      writeRangeCache(
+        'u1',
+        'h1',
+        `2026-${String(index + 1).padStart(2, '0')}-01`,
+        `2026-${String(index + 2).padStart(2, '0')}-01`,
+        [row]
+      )
+    }
+    expect(readRangeCache('u1', 'h1', '2026-01-01', '2026-02-01')).toBeNull()
+    expect(readRangeCache('u1', 'h1', '2026-15-01', '2026-16-01')).toEqual([
+      row
+    ])
+    clearUserCache('u1')
+    expect(readRangeCache('u1', 'h1', '2026-15-01', '2026-16-01')).toBeNull()
   })
 })

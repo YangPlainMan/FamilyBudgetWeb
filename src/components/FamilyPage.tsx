@@ -1,4 +1,5 @@
 import { useDialogA11y } from '../lib/useDialogA11y'
+import { userError } from '../lib/errors'
 import { useEffect, useState } from 'react'
 import {
   acceptHouseholdInvite,
@@ -84,7 +85,7 @@ export default function FamilyPage({
       onHouseholdRenamed(trimmed)
       setMessage('家庭名称已更新。')
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setBusy(false)
     }
@@ -101,7 +102,7 @@ export default function FamilyPage({
       await onRefreshMembers()
       setMessage(`已将 ${member.displayName} 设为${label}。`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setBusy(false)
     }
@@ -117,7 +118,7 @@ export default function FamilyPage({
       await onRefreshMembers()
       setMessage(`已移除 ${member.displayName}。`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setBusy(false)
     }
@@ -133,7 +134,7 @@ export default function FamilyPage({
       setInviteLink(link)
       setMessage(`邀请码：${invite.token}`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setBusy(false)
     }
@@ -164,7 +165,7 @@ export default function FamilyPage({
       await onJoined(householdId)
       setMessage('已加入家庭。')
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setBusy(false)
     }
@@ -185,7 +186,7 @@ export default function FamilyPage({
       await onRefreshMembers()
       setMessage('称呼已更新，家人能看到新名字。')
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setBusy(false)
     }

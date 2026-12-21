@@ -2905,3 +2905,28 @@ button.budget-category-toggle {
 .month-section-body .day-group:first-child {
   margin-top: 0;
 }
+
+/* ---------- pagination, retry & conflict actions ---------- */
+
+.load-more-button {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.app-loading-actions {
+  display: grid;
+  gap: 10px;
+  min-width: 200px;
+}
+
+.conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+}

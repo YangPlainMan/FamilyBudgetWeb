@@ -25,6 +25,7 @@ vi.mock('../supabase', () => {
   const makeBuilder = (table: string): any => {
     let filters: ((row: any) => boolean)[] = []
     let orders: { col: string; asc: boolean }[] = []
+    let rangeFilter: [number, number] | null = null
     let mode: 'many' | 'single' | 'maybeSingle' = 'many'
     let operation: {
       type: 'insert' | 'upsert'
@@ -83,6 +84,9 @@ vi.mock('../supabase', () => {
           return (leftValue < rightValue ? -1 : 1) * (order.asc ? 1 : -1)
         })
       }
+      if (rangeFilter) {
+        data = data.slice(rangeFilter[0], rangeFilter[1] + 1)
+      }
       if (mode === 'single') {
         if (data.length !== 1) {
           return { data: null, error: { message: 'expected single row' } }
@@ -121,6 +125,10 @@ vi.mock('../supabase', () => {
       },
       order: (col: string, opts?: { ascending?: boolean }) => {
         orders.push({ col, asc: opts?.ascending !== false })
+        return builder
+      },
+      range: (from: number, to: number) => {
+        rangeFilter = [from, to]
         return builder
       },
       single: () => {
@@ -733,6 +741,25 @@ describe('JSON tag export round-trip', () => {
     })
     expect(state.tables.tags.map((tag) => tag.name)).toEqual(['社交', '旅行'])
     expect(state.tables.transaction_tags).toHaveLength(2)
+  })
+
+  it('exports more than 1000 transactions without PostgREST truncation', async () => {
+    const rows = Array.from({ length: 1505 }, (_, index) => ({
+      id: `tx-${String(index).padStart(4, '0')}`,
+      household_id: 'h1',
+      occurred_at: '2026-12-01T08:00:00Z',
+      occurred_on: '2026-12-01',
+      type: 'expense',
+      amount_cents: 100 + index,
+      category_id: 'tpl-leaf-home-cooking',
+      note: '',
+      created_at: '2026-12-01T08:00:00Z'
+    }))
+    resetState({ ...baseTables('owner'), transactions: rows })
+    const archive = await exportArchive('h1')
+    expect(archive.transactions).toHaveLength(1505)
+    expect(archive.transactions[0].id).toBe('tx-0000')
+    expect(archive.transactions[1504].id).toBe('tx-1504')
   })
 
   it('ignores tags on income transactions during import', async () => {

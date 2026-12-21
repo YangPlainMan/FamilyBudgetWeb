@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { userError } from '../lib/errors'
 import { useDialogA11y } from '../lib/useDialogA11y'
 import type { Household } from '../lib/data'
 import {
@@ -33,10 +34,13 @@ export default function ReminderSettings({
   >('unknown')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [retryTick, setRetryTick] = useState(0)
   const [message, setMessage] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
+    setStatus('checking')
+    setError(null)
     const check = async () => {
       if (!pushSupported()) {
         if (!cancelled) setStatus('unsupported')
@@ -66,7 +70,7 @@ export default function ReminderSettings({
       } catch (err) {
         if (!cancelled) {
           setStatus('disabled')
-          setError(err instanceof Error ? err.message : String(err))
+          setError(userError(err))
         }
       }
     }
@@ -74,7 +78,7 @@ export default function ReminderSettings({
     return () => {
       cancelled = true
     }
-  }, [household.id])
+  }, [household.id, retryTick])
 
   const enable = async () => {
     setBusy(true)
@@ -113,7 +117,7 @@ export default function ReminderSettings({
       setStatus('enabled')
       setMessage('已开启预算提醒。每天会在预算快用完或超支时推送提醒。')
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setBusy(false)
     }
@@ -141,7 +145,7 @@ export default function ReminderSettings({
       setStatus('disabled')
       setMessage('已关闭本设备上的预算提醒。')
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(userError(err))
     } finally {
       setBusy(false)
     }
@@ -237,7 +241,19 @@ export default function ReminderSettings({
         )}
         {error && (
           <div className="alert error" role="alert">
-            {error}
+            <span>{error}</span>
+            {status === 'disabled' && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  className="text-button accent"
+                  onClick={() => setRetryTick((value) => value + 1)}
+                >
+                  重试检查
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
