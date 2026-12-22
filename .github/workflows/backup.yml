@@ -48,7 +48,7 @@ jobs:
           rm -f backup.json
 
       - name: Upload encrypted backup artifact (90 days)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: familybudget-backup-${{ github.run_number }}
           path: familybudget-backup-*.json.gpg
