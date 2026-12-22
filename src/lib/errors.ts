@@ -42,6 +42,11 @@ const errorShape = (error: unknown): ErrorShape => {
  * Turns Supabase/PostgREST/browser errors into concise Chinese messages.
  * Application errors that already carry a Chinese message are preserved.
  */
+export const isUniqueViolationError = (error: unknown): boolean => {
+  const { message, code } = errorShape(error)
+  return code === '23505' || /duplicate key|unique constraint/i.test(message)
+}
+
 export const userError = (error: unknown): string => {
   const { message, code, name, status } = errorShape(error)
   const lower = message.toLowerCase()
@@ -85,6 +90,24 @@ export const userError = (error: unknown): string => {
   }
   if (lower.includes('user already registered')) {
     return '该邮箱已注册，请直接登录'
+  }
+  if (
+    /already been registered|already registered|already in use/i.test(message)
+  ) {
+    return '该邮箱已被注册，请更换其他邮箱'
+  }
+  if (/unable to validate email|invalid email/i.test(message)) {
+    return '邮箱格式不正确'
+  }
+  if (/same email|should be different/i.test(message)) {
+    return '新邮箱不能与当前邮箱相同'
+  }
+  if (
+    /password should be at least|password.*too short|weak password/i.test(
+      message
+    )
+  ) {
+    return '新密码不符合要求，请至少输入 8 位'
   }
   if (
     status === 429 ||

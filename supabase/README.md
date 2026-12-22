@@ -2,10 +2,14 @@
 
 项目 ref：`sfmnltmrsqjkzjyanges`（BudgetApp）。
 
+> 这是数据库脚本与迁移索引。产品与用户说明见 [../README.md](../README.md)，
+> 数据库详细说明见 [../docs/DATABASE.md](../docs/DATABASE.md)，
+> 测试说明见 [../docs/TESTING.md](../docs/TESTING.md)。
+
 ## 迁移文件（从零可重建）
 
 ```text
-0001_init.sql                          # 基线 schema + RLS（来自 iOS 工程，已在线）
+0001_init.sql                          # 基线 schema + RLS（已在线）
 0002_grants_and_initial_membership.sql # 授权、profiles、owner 自动入组
 0003_invites_and_owner_visibility.sql  # 邀请 RPC、owner 可见性
 0004_family_interaction.sql            # 成员资料互读、Realtime
@@ -25,8 +29,7 @@
 0018_finish_legacy_mapping.sql         # 第二轮历史映射（31 条不确定项按人工确认归类）
 ```
 
-0001–0003 与 iOS 工程 `../FamilyBudget/supabase/migrations` 一致，已共同部署在
-同一个 Supabase 项目上。**新环境按编号顺序执行即可重建整个数据库。**
+0001–0003 为项目初始基线 schema。**新环境按编号顺序执行即可重建整个数据库。**
 
 ## 脚本
 
@@ -34,7 +37,11 @@
 ./supabase/query.sh <sql-file>|-   # Management API 执行 SQL（需要 SUPABASE_ACCESS_TOKEN）
 ./supabase/deploy.sh <migration.sql>
 ./supabase/check_schema.sh         # 用 publishable key 检查表可达
+./supabase/apply-email-templates.sh # 应用中文品牌认证邮件模板（需 SUPABASE_ACCESS_TOKEN）
 ```
+
+认证邮件模板位于 `supabase/email-templates/`（注册确认、更换邮箱、重置密码、
+密码修改通知、邮箱修改通知），通过 Management API 写入 Supabase Auth 配置。
 
 `supabase/.env` 已被 gitignore；模板见 `supabase/.env.example`。
 `SUPABASE_ACCESS_TOKEN` 与 `SUPABASE_SERVICE_ROLE_KEY` 是个人服务端密钥，

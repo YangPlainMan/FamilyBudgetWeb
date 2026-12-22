@@ -121,6 +121,8 @@ const CategorySettings = lazy(() => import('./components/CategorySettings'))
 const TagSettings = lazy(() => import('./components/TagSettings'))
 const RecurringPage = lazy(() => import('./components/RecurringPage'))
 const ActivityPage = lazy(() => import('./components/ActivityPage'))
+const ChangePasswordPage = lazy(() => import('./components/ChangePasswordPage'))
+const ChangeEmailPage = lazy(() => import('./components/ChangeEmailPage'))
 
 type ScreenEntry =
   | 'account'
@@ -133,6 +135,8 @@ type ScreenEntry =
   | 'recurring'
   | 'activities'
   | 'reminders'
+  | 'password'
+  | 'email'
 type Screen = 'home' | ScreenEntry
 type DetailType = 'expense' | 'income'
 
@@ -277,7 +281,8 @@ export default function App() {
     }
   })
 
-  const buildId = import.meta.env.VITE_BUILD_ID || 'dev'
+  const appVersion =
+    typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.0.0'
 
   useEffect(() => {
     needRefreshRef.current = needRefresh
@@ -461,7 +466,7 @@ export default function App() {
       } else {
         setUpdateCheck({
           status: 'latest',
-          message: `当前已是最新版本（版本 ${buildId.slice(0, 7)}）`
+          message: `当前已是最新版本（版本 ${appVersion}）`
         })
       }
     } catch (err) {
@@ -2064,6 +2069,24 @@ export default function App() {
         <ReminderSettings household={household} onClose={popScreen} />
       )}
 
+      {currentScreen === 'password' && (
+        <Suspense fallback={pageFallback}>
+          <ChangePasswordPage
+            email={session.user.email ?? ''}
+            onClose={popScreen}
+          />
+        </Suspense>
+      )}
+
+      {currentScreen === 'email' && (
+        <Suspense fallback={pageFallback}>
+          <ChangeEmailPage
+            currentEmail={session.user.email ?? ''}
+            onClose={popScreen}
+          />
+        </Suspense>
+      )}
+
       {currentScreen === 'recurring' && (
         <Suspense fallback={pageFallback}>
           <RecurringPage
@@ -2158,12 +2181,14 @@ export default function App() {
           userId={session.user.id}
           displayName={accountName}
           avatarInitial={avatarInitial}
-          buildId={buildId}
+          version={appVersion}
           householdName={household.name}
           role={roleText(role)}
           canManage={isAdmin}
           onClose={popScreen}
           onOpenFamily={() => pushScreen('family')}
+          onOpenEmail={() => pushScreen('email')}
+          onOpenPassword={() => pushScreen('password')}
           onOpenBudget={openBudget}
           onOpenData={() => pushScreen('data')}
           onOpenCategories={() => {

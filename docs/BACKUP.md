@@ -1,5 +1,8 @@
 # 备份与恢复
 
+> 面向维护者的数据备份与恢复说明。用户日常导出 JSON/CSV 备份请见
+> [用户使用说明](USER_GUIDE.md) 的「导入 / 导出数据」章节。
+
 ## 自动备份（GitHub Actions）
 
 `.github/workflows/backup.yml` 每天 03:17 UTC 运行：
@@ -42,7 +45,7 @@ node scripts/backup.mjs --verify backups/familybudget-....json
    gpg --decrypt --output backup.json familybudget-backup-YYYYMMDD.json.gpg
    node scripts/backup.mjs --verify backup.json
    ```
-2. 准备目标 Supabase 项目（建表：按顺序执行 `supabase/migrations/0001`–`0012`）。
+2. 准备目标 Supabase 项目（按顺序执行 `supabase/migrations/0001`–`0018`；详见 [DATABASE.md](DATABASE.md)）。如需要邮件功能，再执行 `./supabase/apply-email-templates.sh` 配置认证邮件模板。
 3. 在目标项目的 Auth 中重建对应用户（`auth.users` 不通过 REST 导出）。
    若只需恢复家庭账本到已有项目，跳过重建用户，确认 `profiles` 引用的
    `user_id` 在目标库存在。

@@ -196,7 +196,7 @@ export default function DataPage({
             disabled={busy !== null}
           >
             <UploadIcon />
-            {busy === 'json-import' ? '正在导入…' : '导入 iOS JSON 备份'}
+            {busy === 'json-import' ? '正在导入…' : '导入 JSON 备份'}
           </button>
           <input
             ref={inputRef}
@@ -210,7 +210,7 @@ export default function DataPage({
             }}
           />
           <p className="muted small">
-            JSON 与 iOS App 的备份结构一致，包含流水、预算计划和预算周期快照；
+            JSON 备份包含流水、预算计划和预算周期快照；
             有标签时还包含标签定义和流水标签名。旧备份没有标签也可正常导入。
             导入是合并模式，不会删除云端已有数据；建议导入前先导出一份。
             单个文件最多 {Math.round(MAX_IMPORT_FILE_BYTES / 1024 / 1024)} MB，

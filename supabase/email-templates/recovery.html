@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>重置你的 FamilyBudget 密码</title>
+  </head>
+  <body style="margin:0;padding:0;background:#FFF7EF;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei','Helvetica Neue',Arial,sans-serif;color:#3D2B25;">
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;">我们收到了重置你的 FamilyBudget 登录密码的请求。</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#FFF7EF;padding:32px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;">
+            <tr>
+              <td style="padding:0 8px 18px;">
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td width="40" style="width:40px;">
+                      <div style="width:40px;height:40px;border-radius:12px;background:#E4676B;color:#FFFFFF;font-size:21px;font-weight:700;line-height:40px;text-align:center;">¥</div>
+                    </td>
+                    <td style="padding-left:10px;font-size:18px;font-weight:700;color:#3D2B25;">
+                      FamilyBudget
+                      <span style="font-size:13px;font-weight:400;color:#8A776C;"> · 家庭预算</span>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="background:#FFFFFF;border-radius:20px;padding:32px 28px;box-shadow:0 10px 30px rgba(140,90,80,0.08);">
+                <h1 style="margin:0 0 14px;font-size:22px;line-height:1.4;font-weight:700;color:#3D2B25;">重置你的登录密码</h1>
+                <p style="margin:0 0 10px;font-size:15px;line-height:1.75;color:#5F5049;">我们收到了重置你的 FamilyBudget 登录密码的请求。</p>
+                <p style="margin:0 0 24px;font-size:15px;line-height:1.75;color:#5F5049;">请点击下方按钮设置新密码。设置完成后，请使用新密码登录。</p>
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;">
+                  <tr>
+                    <td style="border-radius:12px;background:#E4676B;">
+                      <a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:13px 26px;font-size:15px;font-weight:700;line-height:1.4;color:#FFFFFF;text-decoration:none;border-radius:12px;">设置新密码</a>
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:0 0 8px;font-size:13px;line-height:1.65;color:#8A776C;">如果按钮无法点击，请复制下面的链接到浏览器打开：</p>
+                <p style="margin:0 0 24px;font-size:12px;line-height:1.65;word-break:break-all;">
+                  <a href="{{ .ConfirmationURL }}" style="color:#C7565B;text-decoration:underline;">{{ .ConfirmationURL }}</a>
+                </p>
+                <div style="border-top:1px solid #F2E6DF;padding-top:16px;font-size:12px;line-height:1.75;color:#8A776C;">
+                  <p style="margin:0 0 6px;">此链接 1 小时内有效，且只能使用一次。</p>
+                  <p style="margin:0;">如果这不是你本人的操作，请忽略这封邮件，你的密码不会被修改。</p>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td align="center" style="padding:18px 12px 0;font-size:12px;line-height:1.6;color:#A18F84;">FamilyBudget · 记录每一笔，安心过日子</td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

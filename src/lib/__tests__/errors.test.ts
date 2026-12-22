@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { userError } from '../errors'
+import { isUniqueViolationError, userError } from '../errors'
 
 describe('userError', () => {
   it('maps network failures to a friendly Chinese message', () => {
@@ -37,6 +37,20 @@ describe('userError', () => {
     expect(
       userError(new Error('duplicate key value violates unique constraint'))
     ).toBe('数据已存在，请勿重复提交')
+    expect(
+      userError(
+        new Error('A user with this email address has already been registered')
+      )
+    ).toBe('该邮箱已被注册，请更换其他邮箱')
+    expect(userError(new Error('Unable to validate email address'))).toBe(
+      '邮箱格式不正确'
+    )
+    expect(
+      isUniqueViolationError({ code: '23505', message: 'duplicate key' })
+    ).toBe(true)
+    expect(isUniqueViolationError({ code: '42501', message: 'denied' })).toBe(
+      false
+    )
   })
 
   it('keeps existing Chinese application messages and hides raw English', () => {

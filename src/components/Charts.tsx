@@ -171,79 +171,89 @@ export const SpendingPieChart = ({
 
   return (
     <div className="pie-wrap">
-      <p className="muted small pie-hint">点按扇形查看分类、占比和金额</p>
-      <div className="pie-graph">
-        <svg
-          viewBox={`0 0 ${SIZE} ${SIZE}`}
-          onClick={() => setSelected(null)}
-          role="group"
-          aria-label="分类支出饼图"
-        >
-          <circle
-            cx={CENTER}
-            cy={CENTER}
-            r={(OUTER + INNER) / 2}
-            fill="none"
-            stroke="rgba(0,0,0,0.05)"
-            strokeWidth={OUTER - INNER}
-          />
-          {geometry.map((slice) => {
-            const isSelected = selected === slice.name
-            const midRadians = (slice.mid * Math.PI) / 180
-            const dx = isSelected ? Math.cos(midRadians) * POP : 0
-            const dy = isSelected ? Math.sin(midRadians) * POP : 0
-            return (
-              <path
-                key={slice.name}
-                d={slice.path}
-                fill={slice.color}
-                stroke="#ffffff"
-                strokeWidth="2"
-                tabIndex={0}
-                role="button"
-                aria-label={`${slice.label}，${percentLabel(
-                  slice.cents,
-                  sliceTotal
-                )}，${money(slice.cents)} 元`}
-                style={{
-                  cursor: 'pointer',
-                  transition: 'transform 160ms ease',
-                  transformOrigin: `${CENTER}px ${CENTER}px`,
-                  transform: isSelected
-                    ? `translate(${dx}px, ${dy}px) scale(1.02)`
-                    : 'translate(0, 0) scale(1)'
-                }}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  setSelected(isSelected ? null : slice.name)
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault()
+      <p className="muted small pie-hint">点按扇形查看分类、金额和占比</p>
+      <div className="pie-layout">
+        <div className="pie-graph">
+          <svg
+            viewBox={`0 0 ${SIZE} ${SIZE}`}
+            onClick={() => setSelected(null)}
+            role="group"
+            aria-label="分类支出饼图"
+          >
+            <circle
+              cx={CENTER}
+              cy={CENTER}
+              r={(OUTER + INNER) / 2}
+              fill="none"
+              stroke="rgba(0,0,0,0.05)"
+              strokeWidth={OUTER - INNER}
+            />
+            {geometry.map((slice) => {
+              const isSelected = selected === slice.name
+              const midRadians = (slice.mid * Math.PI) / 180
+              const dx = isSelected ? Math.cos(midRadians) * POP : 0
+              const dy = isSelected ? Math.sin(midRadians) * POP : 0
+              return (
+                <path
+                  key={slice.name}
+                  d={slice.path}
+                  fill={slice.color}
+                  stroke="#ffffff"
+                  strokeWidth="2"
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`${slice.label}，${percentLabel(
+                    slice.cents,
+                    sliceTotal
+                  )}，${money(slice.cents)} 元`}
+                  aria-pressed={isSelected}
+                  style={{
+                    cursor: 'pointer',
+                    transition: 'transform 160ms ease',
+                    transformOrigin: `${CENTER}px ${CENTER}px`,
+                    transform: isSelected
+                      ? `translate(${dx}px, ${dy}px) scale(1.02)`
+                      : 'translate(0, 0) scale(1)'
+                  }}
+                  onClick={(event) => {
+                    event.stopPropagation()
                     setSelected(isSelected ? null : slice.name)
-                  }
-                }}
-              />
-            )
-          })}
-        </svg>
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      setSelected(isSelected ? null : slice.name)
+                    }
+                  }}
+                />
+              )
+            })}
+          </svg>
 
-        <div className="pie-center" aria-live="polite">
-          {selectedSlice ? (
-            <>
-              <span className="pie-selected-title">{selectedSlice.label}</span>
-              <span className="pie-selected-meta">
-                {percentLabel(selectedSlice.cents, sliceTotal)}
-              </span>
-              <span className="pie-selected-meta">
+          <div className="pie-center">
+            <span className="muted small">支出合计</span>
+            <strong>¥{money(total)}</strong>
+          </div>
+        </div>
+
+        <div className="pie-side" aria-live="polite">
+          {selectedSlice && (
+            <div className="pie-detail-card">
+              <div className="pie-detail-head">
+                <span
+                  className="pie-detail-color"
+                  style={{ background: selectedSlice.color }}
+                  aria-hidden="true"
+                />
+                <span className="pie-detail-label">{selectedSlice.label}</span>
+              </div>
+              <strong className="pie-detail-amount">
                 ¥{money(selectedSlice.cents)}
+              </strong>
+              <span className="pie-detail-meta">
+                占总支出 {percentLabel(selectedSlice.cents, sliceTotal)}
               </span>
-            </>
-          ) : (
-            <>
-              <span className="muted small">本月支出</span>
-              <strong>¥{money(sliceTotal)}</strong>
-            </>
+            </div>
           )}
         </div>
       </div>

@@ -1,12 +1,20 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+
+const packageJson = JSON.parse(
+  readFileSync(new URL('./package.json', import.meta.url), 'utf8')
+) as { version: string }
 
 export default defineConfig(() => {
   const base = process.env.BASE_PATH || '/'
 
   return {
     base,
+    define: {
+      __APP_VERSION__: JSON.stringify(packageJson.version)
+    },
     plugins: [
       react(),
       VitePWA({

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>你的 FamilyBudget 登录邮箱已更改</title>
+  </head>
+  <body style="margin:0;padding:0;background:#FFF7EF;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei','Helvetica Neue',Arial,sans-serif;color:#3D2B25;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#FFF7EF;padding:32px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;">
+            <tr>
+              <td style="padding:0 8px 18px;">
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td width="40" style="width:40px;">
+                      <div style="width:40px;height:40px;border-radius:12px;background:#E4676B;color:#FFFFFF;font-size:21px;font-weight:700;line-height:40px;text-align:center;">¥</div>
+                    </td>
+                    <td style="padding-left:10px;font-size:18px;font-weight:700;color:#3D2B25;">
+                      FamilyBudget
+                      <span style="font-size:13px;font-weight:400;color:#8A776C;"> · 家庭预算</span>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="background:#FFFFFF;border-radius:20px;padding:32px 28px;box-shadow:0 10px 30px rgba(140,90,80,0.08);">
+                <h1 style="margin:0 0 14px;font-size:22px;line-height:1.4;font-weight:700;color:#3D2B25;">登录邮箱已更改</h1>
+                <p style="margin:0 0 10px;font-size:15px;line-height:1.75;color:#5F5049;">你的 FamilyBudget 登录邮箱已从</p>
+                <p style="margin:0 0 8px;padding:10px 12px;border-radius:10px;background:#FFF7EF;font-size:14px;line-height:1.5;color:#5F5049;word-break:break-all;">{{ .OldEmail }}</p>
+                <p style="margin:0 0 10px;font-size:15px;line-height:1.75;color:#5F5049;">更改为</p>
+                <p style="margin:0 0 22px;padding:10px 12px;border-radius:10px;background:#FFF7EF;font-size:14px;font-weight:600;line-height:1.5;color:#3D2B25;word-break:break-all;">{{ .Email }}</p>
+                <p style="margin:0 0 22px;font-size:15px;line-height:1.75;color:#5F5049;">如果这是你本人的操作，无需进行其他处理。</p>
+                <p style="margin:0 0 20px;padding:12px 14px;border-radius:10px;background:#FFF7EF;font-size:13px;line-height:1.7;color:#8A776C;">如果这不是你本人的操作，请立即检查账号安全并重置密码。</p>
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td style="border-radius:12px;border:1px solid #E4676B;">
+                      <a href="{{ .SiteURL }}" style="display:inline-block;padding:11px 22px;font-size:14px;font-weight:600;line-height:1.4;color:#C7565B;text-decoration:none;border-radius:12px;">打开 FamilyBudget</a>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td align="center" style="padding:18px 12px 0;font-size:12px;line-height:1.6;color:#A18F84;">FamilyBudget · 记录每一笔，安心过日子</td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

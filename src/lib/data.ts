@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import { userError } from './errors'
+import { isUniqueViolationError, userError } from './errors'
 import { fetchAllPages } from './pagination'
 import { validateImportCounts } from './importLimits'
 import { isVersionConflictError, newClientId, type OutboxOp } from './outbox'
@@ -842,7 +842,14 @@ const loadSnapshot = async (
     const { error: insertError } = await supabase
       .from('budget_instances')
       .insert(insertRows)
-    if (insertError) throw new Error(errorMessage(insertError))
+    // Two concurrent loads (for example React StrictMode double effects on a
+    // fresh account) can both try to create the same snapshot. The unique
+    // scope index rejects the loser; treat a unique violation as "another
+    // request created it" and read back the winner's rows instead of showing
+    // a duplicate-submit error to the user.
+    if (insertError && !isUniqueViolationError(insertError)) {
+      throw new Error(errorMessage(insertError))
+    }
 
     const { data: saved, error: savedError } = await supabase
       .from('budget_instances')
@@ -850,6 +857,9 @@ const loadSnapshot = async (
       .eq('period_id', periodId)
     if (savedError) throw new Error(errorMessage(savedError))
     rows = (saved ?? []) as any[]
+    if (insertError && rows.length === 0) {
+      throw new Error(errorMessage(insertError))
+    }
   }
 
   const budgets: Budget[] = rows.map((row) => ({

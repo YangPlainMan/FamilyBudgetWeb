@@ -936,12 +936,36 @@ const auth = {
     emit('SIGNED_OUT')
     return { error: null }
   },
-  updateUser: async (payload: { password?: string }) => {
+  updateUser: async (payload: { password?: string; email?: string }) => {
     if (!session?.user?.email) {
       return { data: { user: null }, error: { message: 'not logged in' } }
     }
-    const user = users.get(session.user.email.toLowerCase())
-    if (user && payload.password) user.password = payload.password
+    const currentKey = session.user.email.toLowerCase()
+    const user = users.get(currentKey)
+    if (!user) {
+      return { data: { user: null }, error: { message: 'not logged in' } }
+    }
+    if (payload.email !== undefined) {
+      const nextEmail = payload.email.trim()
+      const nextKey = nextEmail.toLowerCase()
+      if (nextKey !== currentKey && users.has(nextKey)) {
+        return {
+          data: { user: null },
+          error: {
+            message:
+              'A user with this email address has already been registered'
+          }
+        }
+      }
+      if (nextKey !== currentKey) {
+        users.delete(currentKey)
+        user.email = nextEmail
+        users.set(nextKey, user)
+        session = { ...session, user: { ...session.user, email: nextEmail } }
+        emit('USER_UPDATED')
+      }
+    }
+    if (payload.password) user.password = payload.password
     return { data: { user: session.user }, error: null }
   },
   resetPasswordForEmail: async () => ({ data: {}, error: null })

@@ -656,6 +656,7 @@ test.describe('设置反馈与快捷新建标签', () => {
     await signUp(page)
     await page.locator('button[aria-label="账户"]').click()
     const account = page.getByRole('dialog', { name: '账户' })
+    await expect(account.getByText('版本 1.0.0')).toBeVisible()
     const checkButton = account.getByRole('button', { name: '检查更新' })
     await checkButton.click()
     const feedback = account.locator('.menu-update-feedback')
@@ -695,5 +696,114 @@ test.describe('设置反馈与快捷新建标签', () => {
     await account.getByRole('button', { name: '标签管理' }).click()
     const tagsDialog = page.getByRole('dialog', { name: '标签管理' })
     await expect(tagsDialog.getByText('2027春节回家').first()).toBeVisible()
+  })
+})
+
+test.describe('账户安全', () => {
+  test('修改密码会验证当前密码并可使用新密码登录', async ({ page }) => {
+    await signUp(page)
+    await page.locator('button[aria-label="账户"]').click()
+    const account = page.getByRole('dialog', { name: '账户' })
+    await account.getByRole('button', { name: '修改密码' }).click()
+    const dialog = page.getByRole('dialog', { name: '修改密码' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByText(EMAIL)).toBeVisible()
+
+    await dialog.getByLabel('当前密码').fill('wrong-password')
+    await dialog.getByLabel('新密码', { exact: true }).fill('new-password-456')
+    await dialog.getByLabel('确认新密码').fill('new-password-456')
+    await dialog.getByRole('button', { name: '保存新密码' }).click()
+    await expect(dialog.getByText('当前密码不正确，请重新输入')).toBeVisible()
+
+    await dialog.getByLabel('当前密码').fill(PASSWORD)
+    await dialog.getByRole('button', { name: '保存新密码' }).click()
+    await expect(
+      dialog.getByText('密码已修改。下次登录请使用新密码。')
+    ).toBeVisible()
+
+    await dialog.getByRole('button', { name: '关闭' }).click()
+    const accountAgain = page.getByRole('dialog', { name: '账户' })
+    await expect(accountAgain).toBeVisible()
+    await accountAgain.getByRole('button', { name: '退出登录' }).click()
+    const submit = page
+      .locator('form')
+      .getByRole('button', { name: '登录', exact: true })
+    await expect(submit).toBeVisible()
+    await page.getByLabel('邮箱').fill(EMAIL)
+    await page.getByLabel('密码').fill('new-password-456')
+    await submit.click()
+    await expect(page.locator('button[aria-label="记一笔"]')).toBeVisible()
+  })
+
+  test('修改登录邮箱会校验并发送确认邮件提示', async ({ page }) => {
+    await signUp(page)
+    await page.locator('button[aria-label="账户"]').click()
+    const account = page.getByRole('dialog', { name: '账户' })
+    await account.getByRole('button', { name: '修改登录邮箱' }).click()
+    const dialog = page.getByRole('dialog', { name: '修改登录邮箱' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByText(EMAIL)).toBeVisible()
+
+    const newInput = dialog.getByLabel('新邮箱', { exact: true })
+    const confirmInput = dialog.getByLabel('确认新邮箱')
+    await newInput.fill('not-an-email')
+    await confirmInput.fill('not-an-email')
+    await dialog.getByRole('button', { name: '发送确认邮件' }).click()
+    await expect(dialog.getByText('请输入有效的邮箱地址')).toBeVisible()
+
+    await newInput.fill(EMAIL)
+    await confirmInput.fill(EMAIL)
+    await dialog.getByRole('button', { name: '发送确认邮件' }).click()
+    await expect(dialog.getByText('新邮箱不能与当前邮箱相同')).toBeVisible()
+
+    await newInput.fill('new-email@example.invalid')
+    await confirmInput.fill('new-email@example.invalid')
+    await dialog.getByRole('button', { name: '发送确认邮件' }).click()
+    await expect(dialog.getByText(/确认邮件已发送到新邮箱/)).toBeVisible()
+    await expect(dialog.locator('.security-pending')).toContainText(
+      'new-email@example.invalid'
+    )
+  })
+
+  test('新账号首次打开预算设置不出现重复提交错误', async ({ page }) => {
+    await signUp(page)
+    await openAccountItem(page, '预算设置')
+    const dialog = page.getByRole('dialog', { name: '预算设置' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByText('数据已存在，请勿重复提交')).toHaveCount(0)
+    await expect(dialog.getByText('总预算跟随分类合计')).toBeVisible()
+  })
+})
+
+test.describe('饼图详情', () => {
+  test('中心固定显示支出合计，点击扇形在侧边显示分类金额和占比', async ({
+    page
+  }) => {
+    await signUp(page)
+    await addTransaction(page, '100', '午餐', '在家做饭')
+    await addTransaction(page, '50', '衣服', '衣服鞋帽')
+
+    await page.locator('button[aria-label="查看分类统计"]').click()
+    const dialog = page.getByRole('dialog', { name: '分类统计' })
+    await dialog.getByRole('button', { name: '饼图' }).click()
+    await expect(dialog.locator('.pie-center')).toContainText('支出合计')
+    await expect(dialog.locator('.pie-center')).toContainText('¥150.00')
+    await expect(dialog.locator('.pie-detail-card')).toHaveCount(0)
+
+    const slice = dialog.getByRole('button', { name: /^食品烟酒，/ })
+    await slice.focus()
+    await page.keyboard.press('Enter')
+    const side = dialog.locator('.pie-side')
+    await expect(side).toContainText('食品烟酒')
+    await expect(side).toContainText('¥100.00')
+    await expect(side).toContainText('66.7%')
+    // 中心仍然显示支出合计，不被选中项替换
+    await expect(dialog.locator('.pie-center')).toContainText('支出合计')
+    await expect(dialog.locator('.pie-center')).toContainText('¥150.00')
+
+    await slice.focus()
+    await page.keyboard.press('Enter')
+    await expect(dialog.locator('.pie-detail-card')).toHaveCount(0)
+    await expect(dialog.locator('.pie-center')).toContainText('¥150.00')
   })
 })
