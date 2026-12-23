@@ -3348,3 +3348,80 @@ button.budget-category-toggle {
   outline: none;
   filter: drop-shadow(0 0 3px rgba(61, 43, 37, 0.55));
 }
+
+/* ---------- overspent category summary group ---------- */
+
+.overspent-parent {
+  color: #b3261e;
+  border-bottom-color: rgba(255, 59, 48, 0.22);
+}
+
+.overspent-glyph {
+  background: rgba(255, 59, 48, 0.12);
+  color: #b3261e;
+}
+
+.overspent-amount {
+  font-size: 13px;
+  font-weight: 600;
+  color: #b3261e;
+  white-space: nowrap;
+}
+
+.budget-error {
+  margin: 0;
+}
+
+.budget-sum-warning {
+  color: #b3261e;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: right;
+}
+
+/* ---------- password visibility toggle ---------- */
+
+.password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.password-field input {
+  width: 100%;
+  min-width: 0;
+  padding-right: 46px;
+  box-sizing: border-box;
+}
+
+.password-toggle {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.password-toggle:active:not(:disabled) {
+  background: rgba(228, 103, 107, 0.08);
+}
+
+.password-toggle:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: 1px;
+}
+
+.password-toggle:disabled {
+  opacity: 0.45;
+}

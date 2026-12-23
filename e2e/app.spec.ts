@@ -50,9 +50,15 @@ test.describe('FamilyBudgetWeb 关键路径', () => {
       .getByRole('button', { name: '登录', exact: true })
     await expect(submit).toBeVisible()
 
-    // 重新登录
+    // 重新登录（密码框支持小眼睛查看明文）
+    const loginPassword = page.getByLabel('密码', { exact: true })
+    await expect(loginPassword).toHaveAttribute('type', 'password')
+    await page.getByRole('button', { name: '显示明文' }).click()
+    await expect(loginPassword).toHaveAttribute('type', 'text')
+    await page.getByRole('button', { name: '隐藏明文' }).click()
+    await expect(loginPassword).toHaveAttribute('type', 'password')
     await page.getByLabel('邮箱').fill(EMAIL)
-    await page.getByLabel('密码').fill(PASSWORD)
+    await loginPassword.fill(PASSWORD)
     await submit.click()
     await expect(page.locator('button[aria-label="记一笔"]')).toBeVisible()
   })
@@ -78,10 +84,18 @@ test.describe('FamilyBudgetWeb 关键路径', () => {
     await expect(
       page.getByRole('heading', { name: '设置新密码' })
     ).toBeVisible()
-    await page.getByLabel('新密码', { exact: true }).fill('new-password-123')
-    await page
-      .getByLabel('确认新密码', { exact: true })
-      .fill('new-password-123')
+    const newPasswordInput = page.getByLabel('新密码', { exact: true })
+    await expect(newPasswordInput).toHaveAttribute('type', 'password')
+    await page.getByRole('button', { name: '显示明文' }).first().click()
+    await expect(newPasswordInput).toHaveAttribute('type', 'text')
+    await page.getByRole('button', { name: '隐藏明文' }).first().click()
+    await expect(newPasswordInput).toHaveAttribute('type', 'password')
+    await newPasswordInput.fill('new-password-123')
+    const confirmPasswordInput = page.getByLabel('确认新密码', { exact: true })
+    await expect(confirmPasswordInput).toHaveAttribute('type', 'password')
+    await page.getByRole('button', { name: '显示明文' }).nth(1).click()
+    await expect(confirmPasswordInput).toHaveAttribute('type', 'text')
+    await confirmPasswordInput.fill('new-password-123')
     await page.getByRole('button', { name: '保存新密码' }).click()
     await expect(page.locator('button[aria-label="记一笔"]')).toBeVisible()
   })
@@ -656,7 +670,7 @@ test.describe('设置反馈与快捷新建标签', () => {
     await signUp(page)
     await page.locator('button[aria-label="账户"]').click()
     const account = page.getByRole('dialog', { name: '账户' })
-    await expect(account.getByText('版本 1.0.0')).toBeVisible()
+    await expect(account.getByText('版本 1.0.1')).toBeVisible()
     const checkButton = account.getByRole('button', { name: '检查更新' })
     await checkButton.click()
     const feedback = account.locator('.menu-update-feedback')
@@ -700,7 +714,7 @@ test.describe('设置反馈与快捷新建标签', () => {
 })
 
 test.describe('账户安全', () => {
-  test('修改密码会验证当前密码并可使用新密码登录', async ({ page }) => {
+  test('修改密码验证当前密码后发送确认邮件', async ({ page }) => {
     await signUp(page)
     await page.locator('button[aria-label="账户"]').click()
     const account = page.getByRole('dialog', { name: '账户' })
@@ -708,31 +722,22 @@ test.describe('账户安全', () => {
     const dialog = page.getByRole('dialog', { name: '修改密码' })
     await expect(dialog).toBeVisible()
     await expect(dialog.getByText(EMAIL)).toBeVisible()
+    await expect(dialog.getByLabel('新密码', { exact: true })).toHaveCount(0)
 
-    await dialog.getByLabel('当前密码').fill('wrong-password')
-    await dialog.getByLabel('新密码', { exact: true }).fill('new-password-456')
-    await dialog.getByLabel('确认新密码').fill('new-password-456')
-    await dialog.getByRole('button', { name: '保存新密码' }).click()
+    const currentInput = dialog.getByLabel('当前密码')
+    await expect(currentInput).toHaveAttribute('type', 'password')
+    await dialog.getByRole('button', { name: '显示明文' }).click()
+    await expect(currentInput).toHaveAttribute('type', 'text')
+    await dialog.getByRole('button', { name: '隐藏明文' }).click()
+    await expect(currentInput).toHaveAttribute('type', 'password')
+    await currentInput.fill('wrong-password')
+    await dialog.getByRole('button', { name: '发送确认邮件' }).click()
     await expect(dialog.getByText('当前密码不正确，请重新输入')).toBeVisible()
 
     await dialog.getByLabel('当前密码').fill(PASSWORD)
-    await dialog.getByRole('button', { name: '保存新密码' }).click()
-    await expect(
-      dialog.getByText('密码已修改。下次登录请使用新密码。')
-    ).toBeVisible()
-
-    await dialog.getByRole('button', { name: '关闭' }).click()
-    const accountAgain = page.getByRole('dialog', { name: '账户' })
-    await expect(accountAgain).toBeVisible()
-    await accountAgain.getByRole('button', { name: '退出登录' }).click()
-    const submit = page
-      .locator('form')
-      .getByRole('button', { name: '登录', exact: true })
-    await expect(submit).toBeVisible()
-    await page.getByLabel('邮箱').fill(EMAIL)
-    await page.getByLabel('密码').fill('new-password-456')
-    await submit.click()
-    await expect(page.locator('button[aria-label="记一笔"]')).toBeVisible()
+    await dialog.getByRole('button', { name: '发送确认邮件' }).click()
+    await expect(dialog.getByText(/确认邮件已发送到/)).toBeVisible()
+    await expect(dialog.getByText(/设置新密码/).first()).toBeVisible()
   })
 
   test('修改登录邮箱会校验并发送确认邮件提示', async ({ page }) => {
@@ -805,5 +810,110 @@ test.describe('饼图详情', () => {
     await page.keyboard.press('Enter')
     await expect(dialog.locator('.pie-detail-card')).toHaveCount(0)
     await expect(dialog.locator('.pie-center')).toContainText('¥150.00')
+  })
+})
+
+test.describe('分类预算超支项', () => {
+  test('超支分类只显示在超支项汇总组中，不重复显示在父分类', async ({
+    page
+  }) => {
+    await signUp(page)
+    await openAccountItem(page, '预算设置')
+    const budgetDialog = page.getByRole('dialog', { name: '预算设置' })
+    const homeRow = budgetDialog.locator('.budget-category-row', {
+      hasText: '在家做饭'
+    })
+    const fruitRow = budgetDialog.locator('.budget-category-row', {
+      hasText: '水果'
+    })
+    await expect(homeRow).toBeVisible()
+    await homeRow.locator('input').fill('50')
+    await fruitRow.locator('input').fill('100')
+    await budgetDialog
+      .getByRole('button', { name: '保存', exact: true })
+      .click()
+    await expect(budgetDialog).toHaveCount(0)
+    const account = page.getByRole('dialog', { name: '账户' })
+    if (await account.isVisible()) {
+      await account.getByRole('button', { name: '关闭' }).click()
+    }
+    await expect(page.locator('.overspent-group')).toHaveCount(0)
+
+    await addTransaction(page, '60', '超支午餐', '在家做饭')
+    const overspent = page.locator('.category-budget-group.overspent-group')
+    await expect(overspent).toBeVisible()
+    await expect(overspent.locator('.category-budget-parent')).toContainText(
+      '超支项（1）'
+    )
+    await expect(overspent.locator('.overspent-amount')).toContainText(
+      '超支 ¥10.00'
+    )
+    await expect(overspent.locator('.category-budget-row')).toContainText(
+      '在家做饭'
+    )
+    // 超支分类不再重复出现在原父分类分组中；未超支的水果仍在父分类中
+    await expect(
+      page.locator('.category-budget-row').filter({ hasText: '在家做饭' })
+    ).toHaveCount(1)
+    await expect(
+      page
+        .locator(
+          '.category-budget-group:not(.overspent-group) .category-budget-row'
+        )
+        .filter({ hasText: '在家做饭' })
+    ).toHaveCount(0)
+    await expect(
+      page
+        .locator(
+          '.category-budget-group:not(.overspent-group) .category-budget-row'
+        )
+        .filter({ hasText: '水果' })
+    ).toBeVisible()
+    await expect(
+      page.locator('.section-hint').filter({ hasText: '共 2 项' })
+    ).toBeVisible()
+  })
+})
+
+test.describe('预算设置校验反馈', () => {
+  test('分类预算超过月度总预算时显示可见错误并提供实时提示', async ({
+    page
+  }) => {
+    await signUp(page)
+    await openAccountItem(page, '预算设置')
+    const dialog = page.getByRole('dialog', { name: '预算设置' })
+    await expect(dialog).toBeVisible()
+
+    // 关闭「跟随分类合计」后手动设置较低的月度总预算
+    await dialog.locator('.switch').click()
+    await dialog
+      .locator('.form-row', { hasText: '月度总预算' })
+      .locator('input')
+      .fill('50')
+    await dialog
+      .locator('.budget-category-row', { hasText: '在家做饭' })
+      .locator('input')
+      .fill('60')
+
+    await expect(dialog.locator('.budget-sum-warning')).toContainText(
+      '超出月度总预算 ¥10.00'
+    )
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    const alert = dialog.getByRole('alert')
+    await expect(alert).toBeVisible()
+    await expect(alert).toContainText(
+      '分类预算合计 ¥60.00 超过月度总预算 ¥50.00'
+    )
+    await expect(dialog).toBeVisible()
+
+    // 调低分类预算后错误提示消失，可以正常保存
+    await dialog
+      .locator('.budget-category-row', { hasText: '在家做饭' })
+      .locator('input')
+      .fill('40')
+    await expect(dialog.locator('.budget-sum-warning')).toHaveCount(0)
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
   })
 })

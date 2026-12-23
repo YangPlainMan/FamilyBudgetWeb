@@ -181,6 +181,14 @@ export const LogoutIcon = (props: IconProps) => (
   </Svg>
 )
 
+export const AlertIcon = (props: IconProps) => (
+  <Svg size={props.size ?? 16} className={props.className}>
+    <path d="M12 4.2 20.2 18a1.2 1.2 0 0 1-1 1.8H4.8a1.2 1.2 0 0 1-1-1.8L12 4.2Z" />
+    <path d="M12 9.2v4.2" />
+    <circle cx="12" cy="16.2" r="0.9" fill="currentColor" stroke="none" />
+  </Svg>
+)
+
 export const LockIcon = (props: IconProps) => (
   <Svg size={props.size ?? 19} className={props.className}>
     <rect x="5" y="10.5" width="14" height="10" rx="2.5" />
@@ -193,5 +201,20 @@ export const MailIcon = (props: IconProps) => (
   <Svg size={props.size ?? 19} className={props.className}>
     <rect x="3.5" y="5.5" width="17" height="13" rx="3" />
     <path d="M4.8 8 12 13.2 19.2 8" />
+  </Svg>
+)
+
+export const EyeIcon = (props: IconProps) => (
+  <Svg size={props.size ?? 18} className={props.className}>
+    <path d="M2.8 12s3.4-6 9.2-6 9.2 6 9.2 6-3.4 6-9.2 6-9.2-6-9.2-6Z" />
+    <circle cx="12" cy="12" r="2.8" />
+  </Svg>
+)
+
+export const EyeOffIcon = (props: IconProps) => (
+  <Svg size={props.size ?? 18} className={props.className}>
+    <path d="M3.2 3.2 20.8 20.8" />
+    <path d="M10.5 6.7A9.4 9.4 0 0 1 12 6.5c5.7 0 9.2 5.5 9.2 5.5a16 16 0 0 1-2.9 3.4M6.5 8A15.6 15.6 0 0 0 2.8 12s3.5 5.5 9.2 5.5c1.2 0 2.3-.2 3.3-.6" />
+    <path d="M10 10a2.8 2.8 0 0 0 3.9 3.9" />
   </Svg>
 )

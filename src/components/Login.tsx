@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { userError } from '../lib/errors'
+import PasswordInput from './PasswordInput'
 import { requestPasswordReset, supabase } from '../lib/supabase'
 import {
   clearPasswordResetPending,
@@ -139,10 +140,10 @@ export default function Login({ initialError }: LoginProps) {
           {mode !== 'forgot' && (
             <label>
               密码
-              <input
-                type="password"
+              <PasswordInput
                 value={password}
-                onChange={(event) => setPassword(event.target.value)}
+                onChange={setPassword}
+                ariaLabel="密码"
                 autoComplete={
                   mode === 'signin' ? 'current-password' : 'new-password'
                 }

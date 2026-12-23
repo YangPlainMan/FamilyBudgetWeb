@@ -32,7 +32,7 @@ root = pathlib.Path(sys.argv[1])
 subjects = {
     "confirmation": "请确认你的 FamilyBudget 注册邮箱",
     "email_change": "请确认你的 FamilyBudget 新登录邮箱",
-    "recovery": "重置你的 FamilyBudget 密码",
+    "recovery": "修改或重置你的 FamilyBudget 密码",
     "password_changed_notification": "你的 FamilyBudget 密码已修改",
     "email_changed_notification": "你的 FamilyBudget 登录邮箱已更改",
 }

@@ -38,7 +38,7 @@ import {
   groupTransactionsByDay,
   transactionTimeLabel
 } from '../lib/transactions'
-import { ChevronLeft, ChevronRight, PlusIcon } from './Icons'
+import { AlertIcon, ChevronLeft, ChevronRight, PlusIcon } from './Icons'
 import TagChips from './TagChips'
 import type { RecurringPendingItem } from '../lib/recurring'
 import {
@@ -65,6 +65,7 @@ interface CategoryBudgetGroup {
   subtotalSpent: number
   subtotalAvailable: number
   hasBudget: boolean
+  isOverspentSummary?: boolean
 }
 
 interface HomeProps {
@@ -330,6 +331,94 @@ export default function Home({
       return left.label.localeCompare(right.label, 'zh-CN')
     })
   }, [monthData.monthly, monthData.rollovers, spending, tree, period])
+  const overspentEntries = useMemo(() => {
+    const seen = new Set<string>()
+    const entries: CategoryBudgetEntry[] = []
+    for (const group of categoryGroups) {
+      for (const entry of group.rows) {
+        if (
+          !entry.configured ||
+          entry.projectionValue.status !== 'overspent' ||
+          entry.projectionValue.overspentCents <= 0
+        ) {
+          continue
+        }
+        const key = entry.category?.id ?? entry.budget.id
+        if (seen.has(key)) continue
+        seen.add(key)
+        entries.push(entry)
+      }
+    }
+    return entries.sort(
+      (left, right) =>
+        right.projectionValue.overspentCents -
+          left.projectionValue.overspentCents ||
+        (left.category
+          ? categoryDisplayName(left.category)
+          : (left.budget.category ?? '')
+        ).localeCompare(
+          right.category
+            ? categoryDisplayName(right.category)
+            : (right.budget.category ?? ''),
+          'zh-CN'
+        )
+    )
+  }, [categoryGroups])
+
+  const displayGroups = useMemo(() => {
+    if (overspentEntries.length === 0) return categoryGroups
+    const overspentKeys = new Set(
+      overspentEntries.map((entry) => entry.category?.id ?? entry.budget.id)
+    )
+    const remainingGroups = categoryGroups
+      .map((group) => {
+        const rows = group.rows.filter(
+          (entry) => !overspentKeys.has(entry.category?.id ?? entry.budget.id)
+        )
+        if (rows.length === 0) return null
+        if (rows.length === group.rows.length) return group
+        return {
+          ...group,
+          rows,
+          subtotalSpent: rows.reduce(
+            (total, entry) => total + entry.projectionValue.spentCents,
+            0
+          ),
+          subtotalAvailable: rows.reduce(
+            (total, entry) => total + entry.availableCents,
+            0
+          ),
+          hasBudget: rows.some((entry) => entry.configured)
+        }
+      })
+      .filter((group): group is CategoryBudgetGroup => Boolean(group))
+    const overspentGroup: CategoryBudgetGroup = {
+      parent: null,
+      label: '超支项',
+      rows: overspentEntries,
+      subtotalSpent: overspentEntries.reduce(
+        (total, entry) => total + entry.projectionValue.spentCents,
+        0
+      ),
+      subtotalAvailable: overspentEntries.reduce(
+        (total, entry) => total + entry.availableCents,
+        0
+      ),
+      hasBudget: true,
+      isOverspentSummary: true
+    }
+    return [overspentGroup, ...remainingGroups]
+  }, [categoryGroups, overspentEntries])
+
+  const overspentTotalCents = useMemo(
+    () =>
+      overspentEntries.reduce(
+        (total, entry) => total + entry.projectionValue.overspentCents,
+        0
+      ),
+    [overspentEntries]
+  )
+
   const daysLeft = useMemo(
     () =>
       period && isCurrent
@@ -590,11 +679,12 @@ export default function Home({
         </section>
       )}
 
-      {categoryGroups.length > 0 && (
+      {displayGroups.length > 0 && (
         <section className="panel">
           <div className="section-heading">
             <h2 className="section-title">分类预算</h2>
             <span className="section-hint">
+              共{' '}
               {categoryGroups.reduce(
                 (total, group) => total + group.rows.length,
                 0
@@ -607,28 +697,56 @@ export default function Home({
             tabIndex={0}
             aria-label="分类预算列表，按父分类分组，可上下滑动查看"
           >
-            {categoryGroups.map((group) => (
+            {displayGroups.map((group) => (
               <div
-                className="category-budget-group"
-                key={group.parent?.id ?? group.label}
+                className={`category-budget-group ${
+                  group.isOverspentSummary ? 'overspent-group' : ''
+                }`}
+                key={
+                  group.isOverspentSummary
+                    ? '__overspent__'
+                    : (group.parent?.id ?? group.label)
+                }
               >
-                <div className="category-budget-parent">
+                <div
+                  className={`category-budget-parent ${
+                    group.isOverspentSummary ? 'overspent-parent' : ''
+                  }`}
+                >
                   <span>
-                    {group.parent ? (
+                    {group.isOverspentSummary ? (
+                      <span
+                        className="category-glyph-inline overspent-glyph"
+                        aria-hidden="true"
+                      >
+                        <AlertIcon size={14} />
+                      </span>
+                    ) : group.parent ? (
                       <CategoryGlyph row={group.parent} inline />
                     ) : (
                       <span aria-hidden="true">🏷️</span>
                     )}{' '}
                     {group.label}
-                    {group.parent && isLegacyParent(group.parent)
-                      ? '（历史）'
-                      : ''}
+                    {group.isOverspentSummary
+                      ? `（${group.rows.length}）`
+                      : group.parent && isLegacyParent(group.parent)
+                        ? '（历史）'
+                        : ''}
                   </span>
-                  <span className="muted small">
-                    {moneyWithSign(group.subtotalSpent)}
-                    {group.hasBudget
-                      ? ` / ¥${money(group.subtotalAvailable)}`
-                      : ' · 未设置预算'}
+                  <span
+                    className={
+                      group.isOverspentSummary
+                        ? 'overspent-amount'
+                        : 'muted small'
+                    }
+                  >
+                    {group.isOverspentSummary
+                      ? `超支 ¥${money(overspentTotalCents)}`
+                      : `${moneyWithSign(group.subtotalSpent)}${
+                          group.hasBudget
+                            ? ` / ¥${money(group.subtotalAvailable)}`
+                            : ' · 未设置预算'
+                        }`}
                   </span>
                 </div>
                 {group.rows.map(

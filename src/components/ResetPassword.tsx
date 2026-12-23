@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { userError } from '../lib/errors'
+import PasswordInput from './PasswordInput'
 import { supabase } from '../lib/supabase'
 
 interface ResetPasswordProps {
@@ -56,10 +57,10 @@ export default function ResetPassword({
         <form onSubmit={submit} className="login-form">
           <label>
             新密码
-            <input
-              type="password"
+            <PasswordInput
               value={password}
-              onChange={(event) => setPassword(event.target.value)}
+              onChange={setPassword}
+              ariaLabel="新密码"
               autoComplete="new-password"
               minLength={8}
               required
@@ -67,16 +68,19 @@ export default function ResetPassword({
           </label>
           <label>
             确认新密码
-            <input
-              type="password"
+            <PasswordInput
               value={confirm}
-              onChange={(event) => setConfirm(event.target.value)}
+              onChange={setConfirm}
+              ariaLabel="确认新密码"
               autoComplete="new-password"
               minLength={8}
               required
             />
           </label>
-          <p className="muted small">密码至少 8 位，建议混合字母和数字。</p>
+          <p className="muted small">
+            密码至少 8
+            位，建议混合字母和数字；可点击密码框右侧的小眼睛查看明文。
+          </p>
 
           {error && (
             <div className="alert error" role="alert">

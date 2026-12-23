@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { useDialogA11y } from '../lib/useDialogA11y'
 import { userError } from '../lib/errors'
-import { supabase } from '../lib/supabase'
+import PasswordInput from './PasswordInput'
+import { requestPasswordReset, supabase } from '../lib/supabase'
 
 interface ChangePasswordPageProps {
   email: string
@@ -14,8 +15,6 @@ export default function ChangePasswordPage({
 }: ChangePasswordPageProps) {
   const dialogRef = useDialogA11y(onClose)
   const [currentPassword, setCurrentPassword] = useState('')
-  const [newPassword, setNewPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
@@ -27,18 +26,6 @@ export default function ChangePasswordPage({
     setSuccess(null)
     if (!currentPassword) {
       setError('请输入当前密码')
-      return
-    }
-    if (newPassword.length < 8) {
-      setError('新密码至少 8 位')
-      return
-    }
-    if (newPassword === currentPassword) {
-      setError('新密码不能与当前密码相同')
-      return
-    }
-    if (newPassword !== confirmPassword) {
-      setError('两次输入的新密码不一致')
       return
     }
     const activeEmail = email.trim()
@@ -66,14 +53,19 @@ export default function ChangePasswordPage({
         }
         throw new Error(message)
       }
-      const { error: updateError } = await supabase.auth.updateUser({
-        password: newPassword
-      })
-      if (updateError) throw new Error(userError(updateError))
+      const redirectTo = new URL(
+        import.meta.env.BASE_URL,
+        window.location.origin
+      ).toString()
+      const { error: resetError } = await requestPasswordReset(
+        activeEmail,
+        redirectTo
+      )
+      if (resetError) throw new Error(userError(resetError))
       setCurrentPassword('')
-      setNewPassword('')
-      setConfirmPassword('')
-      setSuccess('密码已修改。下次登录请使用新密码。')
+      setSuccess(
+        `确认邮件已发送到 ${activeEmail}。请打开邮件并点击其中的链接设置新密码（链接 1 小时内有效，可在手机或电脑任意浏览器打开）。`
+      )
     } catch (err) {
       setError(userError(err))
     } finally {
@@ -98,8 +90,8 @@ export default function ChangePasswordPage({
       </div>
       <div className="modal-body security-settings">
         <p className="muted small">
-          为了保护账号安全，需要先输入当前密码验证身份。新密码至少 8
-          位，建议混合字母和数字。
+          为了保护账号安全，请先输入当前密码验证身份。验证通过后，我们会向当前登录邮箱发送确认链接；打开邮件点击链接后即可设置新密码（链接
+          1 小时内有效）。
         </p>
         <section className="panel security-panel">
           <div className="security-current">
@@ -113,54 +105,17 @@ export default function ChangePasswordPage({
           >
             <label className="security-field">
               <span>当前密码</span>
-              <input
+              <PasswordInput
                 className="security-input"
-                type="password"
                 autoComplete="current-password"
                 value={currentPassword}
-                onChange={(event) => {
-                  setCurrentPassword(event.target.value)
+                onChange={(value) => {
+                  setCurrentPassword(value)
                   setError(null)
                   setSuccess(null)
                 }}
                 placeholder="输入当前密码"
-                aria-label="当前密码"
-                required
-              />
-            </label>
-            <label className="security-field">
-              <span>新密码</span>
-              <input
-                className="security-input"
-                type="password"
-                autoComplete="new-password"
-                minLength={8}
-                value={newPassword}
-                onChange={(event) => {
-                  setNewPassword(event.target.value)
-                  setError(null)
-                  setSuccess(null)
-                }}
-                placeholder="至少 8 位"
-                aria-label="新密码"
-                required
-              />
-            </label>
-            <label className="security-field">
-              <span>确认新密码</span>
-              <input
-                className="security-input"
-                type="password"
-                autoComplete="new-password"
-                minLength={8}
-                value={confirmPassword}
-                onChange={(event) => {
-                  setConfirmPassword(event.target.value)
-                  setError(null)
-                  setSuccess(null)
-                }}
-                placeholder="再次输入新密码"
-                aria-label="确认新密码"
+                ariaLabel="当前密码"
                 required
               />
             </label>
@@ -175,8 +130,11 @@ export default function ChangePasswordPage({
               </div>
             )}
             <button className="primary-button" type="submit" disabled={busy}>
-              {busy ? '保存中…' : '保存新密码'}
+              {busy ? '发送中…' : '发送确认邮件'}
             </button>
+            <p className="muted small">
+              点击邮件里的链接后会打开「设置新密码」页面，输入并确认新密码后才会正式生效；修改前当前密码仍然有效。
+            </p>
           </form>
         </section>
       </div>

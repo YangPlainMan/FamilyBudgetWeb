@@ -179,7 +179,7 @@ SMTP 发件人为 `FamilyBudgetWeb <yangapplework@icloud.com>`。
 
 ### 密码/邮箱安全
 
-- 修改密码：前端先调用 `signInWithPassword` 验证当前密码，成功后再 `updateUser({ password })`；
+- 修改密码：前端先调用 `signInWithPassword` 验证当前密码，然后调用 `requestPasswordReset` 发送邮件确认链接；用户点击链接后进入 `ResetPassword` 页面设置新密码；
 - 修改邮箱：`updateUser({ email }, { emailRedirectTo })`；
 - 项目开启了 Secure Email Change，新旧邮箱均可能需要点击确认邮件；
 - 错误文案由 `src/lib/errors.ts` 的 `userError` 统一映射为中文。
@@ -261,9 +261,9 @@ GitHub Actions 会自动构建并发布；手机上刷新页面即可，添加�
 
 ### 版本号管理
 
-- 当前正式版本：`1.0.0`（`package.json`）；
-- 账户页底部显示 `版本 1.0.0`；以后发布只需递增 `package.json` 版本号：
-  - 修复类：`1.0.1`
+- 当前正式版本：`1.0.1`（`package.json`）；
+- 账户页底部显示 `版本 1.0.1`；以后发布只需递增 `package.json` 版本号：
+  - 修复类：`1.0.2`
   - 功能类：`1.1.0`
   - 不兼容大版本：`2.0.0`
 - 「检查更新」提示已是最新版本时也会显示当前应用版本号；
@@ -348,7 +348,7 @@ GitHub Actions 会自动构建并发布；手机上刷新页面即可，添加�
 ### 7.7 认证与账号安全
 
 - 登录/注册/忘记密码/重置密码在 `Login.tsx` / `ResetPassword.tsx`；
-- 修改密码在 `ChangePasswordPage.tsx`（先验证当前密码）；
+- 修改密码在 `ChangePasswordPage.tsx`（先验证当前密码，再发送确认邮件链接，在 `ResetPassword` 页面设置新密码）；
 - 修改登录邮箱在 `ChangeEmailPage.tsx`（邮件确认后生效）；
 - 认证邮件使用中文暖色卡片模板（见第 4 节）；
 - 注册确认/重置密码/更换邮箱模板需通过 Supabase Auth 配置应用。

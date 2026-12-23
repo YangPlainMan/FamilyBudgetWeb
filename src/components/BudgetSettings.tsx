@@ -1,5 +1,5 @@
 import { useDialogA11y } from '../lib/useDialogA11y'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import CategoryGlyph from './CategoryGlyph'
 import { canonicalId } from '../lib/categories'
 import {
@@ -60,8 +60,10 @@ export default function BudgetSettings({
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [errorTick, setErrorTick] = useState(0)
   const [loadFailed, setLoadFailed] = useState(false)
   const [retryTick, setRetryTick] = useState(0)
+  const errorRef = useRef<HTMLDivElement | null>(null)
   const [monthlyTotal, setMonthlyTotal] = useState('0.00')
   const [annualTotal, setAnnualTotal] = useState('0.00')
   const [amounts, setAmounts] = useState<Record<string, string>>({})
@@ -185,6 +187,20 @@ export default function BudgetSettings({
     }
   }, [household, canManage, retryTick])
 
+  useEffect(() => {
+    if (!error || loadFailed) return
+    errorRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [error, errorTick, loadFailed])
+
+  const showError = (message: string) => {
+    setError(message)
+    setErrorTick((value) => value + 1)
+  }
+
+  const clearError = () => {
+    setError(null)
+  }
+
   const sumCents = () =>
     Object.values(amounts)
       .map(centsFromInput)
@@ -194,6 +210,7 @@ export default function BudgetSettings({
   const updateAmount = (id: string, value: string) => {
     const next = { ...amounts, [id]: value }
     setAmounts(next)
+    clearError()
     if (!follow) return
     setTotalsDirty(true)
     const sum = Object.values(next)
@@ -209,6 +226,7 @@ export default function BudgetSettings({
   const toggleFollow = (enabled: boolean) => {
     setFollow(enabled)
     setTotalsDirty(true)
+    clearError()
     localStorage.setItem(followKey, enabled ? '1' : '0')
     if (enabled) {
       const sum = sumCents()
@@ -222,14 +240,14 @@ export default function BudgetSettings({
   const save = async () => {
     const cycleError = validateCycleSettings(settings)
     if (cycleError) {
-      setError(cycleError)
+      showError(cycleError)
       return
     }
 
     const parsedMonthly = centsFromInput(monthlyTotal)
     const parsedAnnual = centsFromInput(annualTotal)
     if (parsedMonthly === null || parsedAnnual === null) {
-      setError('请输入有效金额')
+      showError('请输入有效金额')
       return
     }
 
@@ -239,7 +257,7 @@ export default function BudgetSettings({
       const cents = centsFromInput(value)
       if (cents === null) {
         const label = tree.byId.get(categoryId)?.display_name ?? '分类'
-        setError(`分类「${label}」金额无效`)
+        showError(`分类「${label}」金额无效`)
         return
       }
       if (cents > 0) {
@@ -252,7 +270,11 @@ export default function BudgetSettings({
     const monthly = deriveFromCategories ? sum : parsedMonthly
     const annual = deriveFromCategories ? sum * 12 : parsedAnnual
     if (sum > monthly) {
-      setError('分类预算总和不能超过月度总预算')
+      showError(
+        `分类预算合计 ¥${money(sum)} 超过月度总预算 ¥${money(
+          monthly
+        )}，请调低分类预算或提高月度总预算`
+      )
       return
     }
 
@@ -275,7 +297,7 @@ export default function BudgetSettings({
       )
       onSaved()
     } catch (err) {
-      setError(userError(err))
+      showError(userError(err))
       setBusy(false)
     }
   }
@@ -293,6 +315,13 @@ export default function BudgetSettings({
         : [...current, id]
     )
   }
+
+  const categorySumCents = sumCents()
+  const parsedMonthlyCents = centsFromInput(monthlyTotal)
+  const overMonthlyCents =
+    parsedMonthlyCents !== null && categorySumCents > parsedMonthlyCents
+      ? categorySumCents - parsedMonthlyCents
+      : 0
 
   if (!canManage) {
     return (
@@ -363,6 +392,17 @@ export default function BudgetSettings({
             修改的是本月预算；历史月份的快照不会被回写。
           </p>
 
+          {error && (
+            <div
+              ref={errorRef}
+              className="alert error budget-error"
+              role="alert"
+              tabIndex={-1}
+            >
+              {error}
+            </div>
+          )}
+
           <section className="panel">
             <div className="switch-row">
               <div>
@@ -385,7 +425,10 @@ export default function BudgetSettings({
               <input
                 inputMode="decimal"
                 value={monthlyTotal}
-                onChange={(event) => setMonthlyTotal(event.target.value)}
+                onChange={(event) => {
+                  setMonthlyTotal(event.target.value)
+                  clearError()
+                }}
                 disabled={follow}
               />
             </div>
@@ -394,7 +437,10 @@ export default function BudgetSettings({
               <input
                 inputMode="decimal"
                 value={annualTotal}
-                onChange={(event) => setAnnualTotal(event.target.value)}
+                onChange={(event) => {
+                  setAnnualTotal(event.target.value)
+                  clearError()
+                }}
                 disabled={follow}
               />
             </div>
@@ -452,7 +498,16 @@ export default function BudgetSettings({
           <section className="panel">
             <div className="section-heading">
               <h2 className="section-title">分类预算</h2>
-              <span className="muted small">合计 ¥{money(sumCents())}</span>
+              <span
+                className={
+                  overMonthlyCents > 0 ? 'budget-sum-warning' : 'muted small'
+                }
+              >
+                合计 ¥{money(categorySumCents)}
+                {overMonthlyCents > 0
+                  ? ` · 超出月度总预算 ¥${money(overMonthlyCents)}`
+                  : ''}
+              </span>
             </div>
             <p className="muted small budget-rollover-note">
               预算只能设置在二级分类上；父分类金额为子分类自动合计。
@@ -548,12 +603,6 @@ export default function BudgetSettings({
               )}
             </div>
           </section>
-
-          {error && (
-            <div className="alert error" role="alert">
-              {error}
-            </div>
-          )}
         </div>
       )}
     </div>
