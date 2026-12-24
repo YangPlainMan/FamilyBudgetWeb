@@ -115,4 +115,104 @@ describe('rollovers keyed by category UUID', () => {
     expect(legacyLeaf.carryoverCents).toBe(11 * 50_000 - 6_000)
     expect(legacyLeaf.annualBudgetCents).toBe(12 * 50_000)
   })
+
+  it('reports the previous month balance separately from cumulative carryover', () => {
+    const snapshot: BudgetPeriodSnapshot = {
+      period: monthPeriod,
+      budgets: [
+        {
+          id: 'budget-monthly',
+          scope: 'monthlyCategory',
+          period: monthPeriod,
+          category: '在家做饭',
+          categoryId: NEW_ID,
+          amountCents: 100_000
+        }
+      ]
+    }
+    const monthlyPlans: BudgetPlan[] = [
+      {
+        id: 'plan-monthly',
+        scope: 'monthlyCategory',
+        category: '在家做饭',
+        categoryId: NEW_ID,
+        amountCents: 100_000,
+        effectiveFrom: date(2026, 10, 1),
+        active: true
+      }
+    ]
+    const monthlyTransactions = [
+      makeTransaction({
+        type: 'expense',
+        amountCents: 30_000,
+        category: '在家做饭',
+        categoryId: NEW_ID,
+        occurredOn: date(2026, 10, 5)
+      }),
+      makeTransaction({
+        type: 'expense',
+        amountCents: 40_000,
+        category: '在家做饭',
+        categoryId: NEW_ID,
+        occurredOn: date(2026, 11, 5)
+      })
+    ]
+    const rollover = computeRollovers(
+      snapshot,
+      monthlyPlans,
+      monthlyTransactions,
+      settings,
+      yearPeriod
+    )[NEW_ID]
+    expect(rollover.carryoverCents).toBe(130_000)
+    expect(rollover.lastMonthBalanceCents).toBe(60_000)
+  })
+
+  it('disables monthly carryover while keeping annual statistics when rollover is off', () => {
+    const snapshot: BudgetPeriodSnapshot = {
+      period: monthPeriod,
+      budgets: [
+        {
+          id: 'budget-monthly',
+          scope: 'monthlyCategory',
+          period: monthPeriod,
+          category: '在家做饭',
+          categoryId: NEW_ID,
+          amountCents: 100_000
+        }
+      ]
+    }
+    const monthlyPlans: BudgetPlan[] = [
+      {
+        id: 'plan-monthly',
+        scope: 'monthlyCategory',
+        category: '在家做饭',
+        categoryId: NEW_ID,
+        amountCents: 100_000,
+        effectiveFrom: date(2026, 10, 1),
+        active: true
+      }
+    ]
+    const monthlyTransactions = [
+      makeTransaction({
+        type: 'expense',
+        amountCents: 40_000,
+        category: '在家做饭',
+        categoryId: NEW_ID,
+        occurredOn: date(2026, 11, 5)
+      })
+    ]
+    const rollover = computeRollovers(
+      snapshot,
+      monthlyPlans,
+      monthlyTransactions,
+      settings,
+      yearPeriod,
+      { rolloverEnabled: false }
+    )[NEW_ID]
+    expect(rollover.carryoverCents).toBe(0)
+    expect(rollover.monthlyAvailableCents).toBe(100_000)
+    expect(rollover.lastMonthBalanceCents).toBeNull()
+    expect(rollover.annualSpentCents).toBe(40_000)
+  })
 })

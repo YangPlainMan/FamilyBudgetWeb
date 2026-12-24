@@ -204,13 +204,75 @@ export default function CategoryDetail({
                     : `本月剩 ¥${money(projection.remainingCents)}`}
                 </span>
               </div>
-              <div className="detail-rollover-note">
-                基准 ¥{money(budget.amountCents)} · 结转{' '}
-                {carryover >= 0 ? '+' : '-'}¥{money(Math.abs(carryover))} ·{' '}
-                {annualRemaining >= 0
-                  ? `年度剩 ¥${money(annualRemaining)}`
-                  : `年度超 ¥${money(-annualRemaining)}`}{' '}
-                / ¥{money(annualBudget)}
+              <div className="detail-budget-breakdown">
+                <div className="detail-budget-item">
+                  <span>本月基准预算</span>
+                  <strong>¥{money(budget.amountCents)}</strong>
+                </div>
+                {typeof rollover?.lastMonthBalanceCents === 'number' &&
+                  rollover.lastMonthBalanceCents !== 0 && (
+                    <div className="detail-budget-item">
+                      <span>
+                        {rollover.lastMonthBalanceCents >= 0
+                          ? '上月结余'
+                          : '上月超支'}
+                      </span>
+                      <strong
+                        className={
+                          rollover.lastMonthBalanceCents < 0
+                            ? 'negative'
+                            : 'positive'
+                        }
+                      >
+                        {rollover.lastMonthBalanceCents >= 0 ? '+' : '-'}¥
+                        {money(Math.abs(rollover.lastMonthBalanceCents))}
+                      </strong>
+                    </div>
+                  )}
+                {rollover && rollover.monthsElapsed > 1 && carryover !== 0 && (
+                  <div className="detail-budget-item">
+                    <span>{carryover >= 0 ? '累计结转' : '累计超支'}</span>
+                    <strong className={carryover < 0 ? 'negative' : 'positive'}>
+                      {carryover >= 0 ? '+' : '-'}¥{money(Math.abs(carryover))}
+                    </strong>
+                  </div>
+                )}
+                <div className="detail-budget-item">
+                  <span>本月可用</span>
+                  <strong>¥{money(monthlyAvailable)}</strong>
+                </div>
+                <div className="detail-budget-item">
+                  <span>本月已花</span>
+                  <strong>{moneyWithSign(projection.spentCents)}</strong>
+                </div>
+                <div className="detail-budget-item">
+                  <span>{over ? '本月超支' : '本月剩余'}</span>
+                  <strong className={over ? 'negative' : ''}>
+                    {over
+                      ? `-¥${money(projection.overspentCents)}`
+                      : `¥${money(projection.remainingCents)}`}
+                  </strong>
+                </div>
+                <div className="detail-budget-item">
+                  <span>年度预算</span>
+                  <strong>¥{money(annualBudget)}</strong>
+                </div>
+                <div className="detail-budget-item">
+                  <span>年度已花</span>
+                  <strong>
+                    {moneyWithSign(
+                      rollover?.annualSpentCents ?? projection.spentCents
+                    )}
+                  </strong>
+                </div>
+                <div className="detail-budget-item">
+                  <span>{annualRemaining >= 0 ? '年度剩余' : '年度超支'}</span>
+                  <strong className={annualRemaining < 0 ? 'negative' : ''}>
+                    {annualRemaining >= 0
+                      ? `¥${money(annualRemaining)}`
+                      : `-¥${money(-annualRemaining)}`}
+                  </strong>
+                </div>
               </div>
             </>
           ) : (

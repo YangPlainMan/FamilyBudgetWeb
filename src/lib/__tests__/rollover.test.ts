@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   annualPeriod,
+  previousMonthlyPeriod,
   defaultSettings,
   monthlyPeriod,
   type Budget,
@@ -79,6 +80,7 @@ const referenceRollovers = (
   const result: Record<string, CategoryRollover> = {}
   if (!snapshot) return result
   const period = snapshot.period
+  const previousPeriod = previousMonthlyPeriod(period, cycleSettings)
 
   const planStarts = new Map<string, typeof annualRange.start>()
   for (const plan of planList) {
@@ -121,6 +123,10 @@ const referenceRollovers = (
 
     let spentBefore = 0
     let annualSpent = 0
+    let lastMonthSpent = 0
+    const hasPreviousMonth =
+      monthsElapsed > 0 &&
+      compareDates(startPeriod.start, previousPeriod.start) <= 0
     for (const transaction of yearTransactions) {
       if (transaction.type !== 'expense' && transaction.type !== 'refund') {
         continue
@@ -133,6 +139,12 @@ const referenceRollovers = (
           : transaction.amountCents
       if (compareDates(transaction.occurredOn, period.start) < 0) {
         spentBefore += signed
+        if (
+          hasPreviousMonth &&
+          compareDates(transaction.occurredOn, previousPeriod.start) >= 0
+        ) {
+          lastMonthSpent += signed
+        }
       }
       if (compareDates(transaction.occurredOn, period.end) < 0) {
         annualSpent += signed
@@ -147,7 +159,10 @@ const referenceRollovers = (
       annualBudgetCents,
       annualSpentCents: annualSpent,
       annualRemainingCents: annualBudgetCents - annualSpent,
-      monthsElapsed
+      monthsElapsed,
+      lastMonthBalanceCents: hasPreviousMonth
+        ? budget.amountCents - lastMonthSpent
+        : null
     }
   }
 

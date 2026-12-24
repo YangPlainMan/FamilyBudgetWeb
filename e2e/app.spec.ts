@@ -130,7 +130,7 @@ test.describe('FamilyBudgetWeb 关键路径', () => {
     const dialog = page.getByRole('dialog', { name: '预算设置' })
     await expect(dialog).toBeVisible()
     // 默认「跟随分类合计」开启，月度输入框为只读；先关闭它
-    await dialog.locator('.switch').click()
+    await dialog.getByRole('button', { name: '总预算跟随分类合计' }).click()
     await dialog
       .locator('.form-row', { hasText: '月度总预算' })
       .locator('input')
@@ -670,7 +670,7 @@ test.describe('设置反馈与快捷新建标签', () => {
     await signUp(page)
     await page.locator('button[aria-label="账户"]').click()
     const account = page.getByRole('dialog', { name: '账户' })
-    await expect(account.getByText('版本 1.0.1')).toBeVisible()
+    await expect(account.getByText('版本 1.0.2')).toBeVisible()
     const checkButton = account.getByRole('button', { name: '检查更新' })
     await checkButton.click()
     const feedback = account.locator('.menu-update-feedback')
@@ -885,7 +885,7 @@ test.describe('预算设置校验反馈', () => {
     await expect(dialog).toBeVisible()
 
     // 关闭「跟随分类合计」后手动设置较低的月度总预算
-    await dialog.locator('.switch').click()
+    await dialog.getByRole('button', { name: '总预算跟随分类合计' }).click()
     await dialog
       .locator('.form-row', { hasText: '月度总预算' })
       .locator('input')
@@ -915,5 +915,28 @@ test.describe('预算设置校验反馈', () => {
     await expect(dialog.getByRole('alert')).toHaveCount(0)
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
     await expect(dialog).toHaveCount(0)
+  })
+
+  test.describe('分类预算结转开关', () => {
+    test('结转开关默认开启，可关闭并持久化', async ({ page }) => {
+      await signUp(page)
+      await openAccountItem(page, '预算设置')
+      const dialog = page.getByRole('dialog', { name: '预算设置' })
+      const toggle = dialog.getByRole('button', { name: '分类预算结转' })
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+      await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+      await dialog.getByRole('button', { name: '保存', exact: true }).click()
+      await expect(dialog).toHaveCount(0)
+      const account = page.getByRole('dialog', { name: '账户' })
+      if (await account.isVisible()) {
+        await account.getByRole('button', { name: '关闭' }).click()
+      }
+      await openAccountItem(page, '预算设置')
+      const reopened = page.getByRole('dialog', { name: '预算设置' })
+      await expect(
+        reopened.getByRole('button', { name: '分类预算结转' })
+      ).toHaveAttribute('aria-pressed', 'false')
+    })
   })
 })

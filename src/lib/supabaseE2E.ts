@@ -114,6 +114,7 @@ const normalizeRow = (table: string, input: Row): Row => {
     row.cycle_start_day ??= 1
     row.annual_start_month ??= 1
     row.annual_start_day ??= 1
+    row.category_rollover_enabled ??= true
   }
   if (table === 'household_members') {
     row.role ??= 'member'

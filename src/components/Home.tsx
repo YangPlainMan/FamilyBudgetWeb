@@ -447,6 +447,8 @@ export default function Home({
     [groups]
   )
   const title = isCurrent ? '本月' : `${selected.month}月`
+  const signedMoney = (cents: number) =>
+    `${cents >= 0 ? '+' : '-'}¥${money(Math.abs(cents))}`
   const RECORDS_PAGE_SIZE = 20
   const [visibleDayCount, setVisibleDayCount] = useState(RECORDS_PAGE_SIZE)
   const periodKey = period
@@ -786,11 +788,14 @@ export default function Home({
                               ? categoryDisplayName(category)
                               : displayName(budget.category ?? '')}
                           </span>
-                          <span className="muted">
-                            {moneyWithSign(projectionValue.spentCents)}
+                          <span className="muted category-budget-usage">
                             {configured
-                              ? ` / ¥${money(availableCents)}`
-                              : ' · 未设置预算'}
+                              ? `本月已花 ${moneyWithSign(
+                                  projectionValue.spentCents
+                                )} / 本月可用 ¥${money(availableCents)}`
+                              : `${moneyWithSign(
+                                  projectionValue.spentCents
+                                )} · 未设置预算`}
                           </span>
                         </div>
                         {configured && (
@@ -802,18 +807,28 @@ export default function Home({
                           </div>
                         )}
                         {configured && rollover && (
-                          <div
-                            className={`category-budget-rollover ${
-                              carryover < 0 || annualRemaining < 0
-                                ? 'negative'
-                                : ''
-                            }`}
-                          >
-                            结转 {carryover >= 0 ? '+' : '-'}¥
-                            {money(Math.abs(carryover))} ·{' '}
-                            {annualRemaining >= 0
-                              ? `年度剩 ¥${money(annualRemaining)}`
-                              : `年度超 ¥${money(-annualRemaining)}`}
+                          <div className="category-budget-rollover">
+                            {carryover !== 0 && (
+                              <span
+                                className={`rollover-badge ${
+                                  carryover > 0 ? 'positive' : 'negative'
+                                }`}
+                              >
+                                {carryover > 0
+                                  ? rollover.monthsElapsed > 1
+                                    ? '累计结余'
+                                    : '上月结余'
+                                  : rollover.monthsElapsed > 1
+                                    ? '累计超支'
+                                    : '上月超支'}{' '}
+                                {signedMoney(carryover)}
+                              </span>
+                            )}
+                            <span className="rollover-annual">
+                              {annualRemaining >= 0
+                                ? `年度剩 ¥${money(annualRemaining)}`
+                                : `年度超 ¥${money(-annualRemaining)}`}
+                            </span>
                           </div>
                         )}
                       </div>

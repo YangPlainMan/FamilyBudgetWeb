@@ -8,7 +8,7 @@
 
 - **线上使用地址**：<https://yangplainman.github.io/FamilyBudgetWeb/>
 - **项目主页**：<https://github.com/YangPlainMan/FamilyBudgetWeb>
-- **当前版本**：1.0.1（账户页底部可查看）
+- **当前版本**：1.0.2（账户页底部可查看）
 - **更新记录**：[CHANGELOG.md](CHANGELOG.md)
 
 ---

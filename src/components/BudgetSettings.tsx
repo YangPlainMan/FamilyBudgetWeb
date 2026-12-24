@@ -74,6 +74,9 @@ export default function BudgetSettings({
     const stored = localStorage.getItem(followKey)
     return stored === null ? true : stored === '1'
   })
+  const [rolloverEnabled, setRolloverEnabled] = useState(
+    household.category_rollover_enabled !== false
+  )
   // Follow mode only rewrites the totals after the user edits a category or
   // toggles the switch. Opening and saving without edits must keep the saved
   // annual budget intact.
@@ -293,7 +296,8 @@ export default function BudgetSettings({
         monthly,
         annual,
         categoryList,
-        categories
+        categories,
+        rolloverEnabled
       )
       onSaved()
     } catch (err) {
@@ -412,9 +416,33 @@ export default function BudgetSettings({
                 </p>
               </div>
               <button
+                type="button"
                 className={`switch ${follow ? 'on' : ''}`}
                 onClick={() => toggleFollow(!follow)}
                 aria-pressed={follow}
+                aria-label="总预算跟随分类合计"
+              >
+                <span />
+              </button>
+            </div>
+
+            <div className="switch-row budget-rollover-switch">
+              <div>
+                <strong>分类预算结转</strong>
+                <p className="muted small">
+                  开启后，上月没花完的预算结余可结转到下月，上月超支会减少下月可用；
+                  关闭后每月按基准预算重新开始，年度统计仍保留。
+                </p>
+              </div>
+              <button
+                type="button"
+                className={`switch ${rolloverEnabled ? 'on' : ''}`}
+                onClick={() => {
+                  setRolloverEnabled((value) => !value)
+                  clearError()
+                }}
+                aria-pressed={rolloverEnabled}
+                aria-label="分类预算结转"
               >
                 <span />
               </button>

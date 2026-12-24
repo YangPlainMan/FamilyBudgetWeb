@@ -27,6 +27,7 @@
 0016_activity_budgets.sql              # 活动/专项预算（独立模式 + 标签关联）
 0017_map_legacy_categories.sql         # 历史旧分类流水映射到 v3（按备注拆解，不确定项保留）
 0018_finish_legacy_mapping.sql         # 第二轮历史映射（31 条不确定项按人工确认归类）
+0019_category_rollover_toggle.sql       # 家庭级分类预算结转开关（默认开启）
 ```
 
 0001–0003 为项目初始基线 schema。**新环境按编号顺序执行即可重建整个数据库。**

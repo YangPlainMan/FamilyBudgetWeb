@@ -44,6 +44,7 @@ import {
   materializeAnnual,
   materializeMonthly,
   monthlyPeriod,
+  previousMonthlyPeriod,
   type Budget,
   type BudgetCycleSettings,
   type BudgetPeriod,
@@ -74,6 +75,7 @@ export interface Household {
   cycle_start_day: number
   annual_start_month: number
   annual_start_day: number
+  category_rollover_enabled?: boolean
 }
 
 export interface HouseholdMembership {
@@ -115,6 +117,12 @@ export interface CategoryRollover {
   annualRemainingCents: number
   /** Completed monthly periods before the selected month. */
   monthsElapsed: number
+  /**
+   * Previous month's base budget minus its net spending.
+   * Positive = 上月结余, negative = 上月超支; null when the plan started
+   * in the selected month (no previous budget month).
+   */
+  lastMonthBalanceCents?: number | null
 }
 
 export interface MonthData {
@@ -1019,12 +1027,15 @@ export const computeRollovers = (
   plans: BudgetPlan[],
   yearTransactions: TransactionRecord[],
   settings: BudgetCycleSettings,
-  yearPeriod: BudgetPeriod
+  yearPeriod: BudgetPeriod,
+  options: { rolloverEnabled?: boolean } = {}
 ): Record<string, CategoryRollover> => {
+  const rolloverEnabled = options.rolloverEnabled !== false
   const rollovers: Record<string, CategoryRollover> = {}
   if (!monthly) return rollovers
 
   const period = monthly.period
+  const previousPeriod = previousMonthlyPeriod(period, settings)
   const transactionsByCategory = new Map<string, TransactionRecord[]>()
   for (const transaction of yearTransactions) {
     if (transaction.type !== 'expense' && transaction.type !== 'refund') {
@@ -1088,6 +1099,10 @@ export const computeRollovers = (
 
     let spentBefore = 0
     let annualSpent = 0
+    let lastMonthSpent = 0
+    const hasPreviousMonth =
+      monthsElapsed > 0 &&
+      compareDates(startPeriod.start, previousPeriod.start) <= 0
 
     for (const transaction of transactionsByCategory.get(key) ?? []) {
       if (compareDates(transaction.occurredOn, startPeriod.start) < 0) {
@@ -1099,6 +1114,12 @@ export const computeRollovers = (
           : transaction.amountCents
       if (compareDates(transaction.occurredOn, period.start) < 0) {
         spentBefore += signed
+        if (
+          hasPreviousMonth &&
+          compareDates(transaction.occurredOn, previousPeriod.start) >= 0
+        ) {
+          lastMonthSpent += signed
+        }
       }
       if (compareDates(transaction.occurredOn, period.end) < 0) {
         annualSpent += signed
@@ -1106,14 +1127,20 @@ export const computeRollovers = (
     }
 
     const annualBudgetCents = budget.amountCents * monthsInYear
-    const carryoverCents = monthsElapsed * budget.amountCents - spentBefore
+    const carryoverCents = rolloverEnabled
+      ? monthsElapsed * budget.amountCents - spentBefore
+      : 0
     rollovers[key] = {
       carryoverCents,
       monthlyAvailableCents: budget.amountCents + carryoverCents,
       annualBudgetCents,
       annualSpentCents: annualSpent,
       annualRemainingCents: annualBudgetCents - annualSpent,
-      monthsElapsed
+      monthsElapsed,
+      lastMonthBalanceCents:
+        rolloverEnabled && hasPreviousMonth
+          ? budget.amountCents - lastMonthSpent
+          : null
     }
   }
 
@@ -1278,7 +1305,8 @@ export const loadMonth = async (
     plans,
     budgetYearTransactions,
     settings,
-    yearPeriod
+    yearPeriod,
+    { rolloverEnabled: household.category_rollover_enabled !== false }
   )
 
   return {
@@ -1830,7 +1858,8 @@ export const saveBudget = async (
   monthlyTotalCents: number,
   annualTotalCents: number,
   categories: BudgetCategoryInput[],
-  allCategories: CategoryRow[]
+  allCategories: CategoryRow[],
+  rolloverEnabled = true
 ): Promise<void> => {
   const monthly = monthlyPeriod(anchor, settings)
   const annual = annualPeriod(anchor, settings)
@@ -1855,7 +1884,8 @@ export const saveBudget = async (
     .update({
       cycle_start_day: settings.monthlyStartDay,
       annual_start_month: settings.annualStartMonth,
-      annual_start_day: settings.annualStartDay
+      annual_start_day: settings.annualStartDay,
+      category_rollover_enabled: rolloverEnabled
     })
     .eq('id', household.id)
   if (householdError) throw new Error(errorMessage(householdError))
