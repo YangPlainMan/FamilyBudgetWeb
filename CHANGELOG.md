@@ -2,6 +2,43 @@
 
 > 每次更新都记录：**问题 / 原因 / 处理 / 验证 / 提交**，方便在 GitHub 上直接看懂改动逻辑。
 
+## 2026-12-25 · v1.0.3 加载性能优化与数据链路瘦身
+
+### 为什么更新
+
+首屏主包偏大（`@supabase/supabase-js` 全量包含未使用的 storage/functions 客户端），
+且每月加载都要拉取整年流水并逐个查标签关联；切月只有单月缓存，离线无法回看其他月份。
+
+### 处理
+
+- **PWA 预缓存收敛**：PNG 图标不进首屏预缓存，改为运行时缓存；图标压缩为 128 色 PNG
+  （三枚图标共从约 169 KB 降到约 76 KB）；
+- **懒加载弹窗**：`AddTransaction`、`EditTransaction`、`CategoryDetail`、
+  `MonthTransactions`、`AccountMenu`、`ReminderSettings`、`OutboxPanel` 改为按需加载；
+- **Supabase 模块化**：移除 `@supabase/supabase-js` 伞包，改用
+  `@supabase/auth-js` + `@supabase/postgrest-js` + `@supabase/realtime-js` 组装精简客户端，
+  保留原 `sb-<ref>-auth-token` 存储键与 auth/realtime 令牌联动；
+- **首月请求优化**：预算快照改为 `budget_periods` 联查 `budget_instances`；
+  tags 只挂到当月流水和活动日期范围内的支出/退款，不再为整年流水查标签关联；
+- **结转计算下推 SQL/RPC**：新增 `0020_category_rollover_rpc.sql` 与
+  `get_category_rollovers(p_household_id, p_anchor)`，前端只拉取当月流水；
+  RPC 不可用或快照刚生成时自动回退到本地 `computeRollovers`；
+  新增 `supabase/tests/rollover_rpc_test.sql` 覆盖标准结转、自定义周期/生效日对齐、
+  独立活动排除、结转开关与越权隔离；
+- **多月份 IndexedDB 缓存**：`writeMonthCache` 同时写入 IndexedDB（每用户最多 24 个月，
+  30 天过期），切月优先展示缓存并在后台刷新，离线可读已缓存月份；退出登录一并清理。
+
+### 验证
+
+```text
+npm run check        -> 32 files / 166 tests passed
+npm run build        -> 主包 622.65 kB -> 545.36 kB（gzip 180.20 -> 160.33 kB）
+                        PWA precache 914.55 KiB -> 714.94 KiB
+SQL 全量迁移+测试     -> 0001–0020 + 全部 SQL 测试通过（含 rollover_rpc_test）
+本地 Mock 验证        -> 12 月结转正确；切到 11 月显示「超支项（2）」置顶；
+                        IndexedDB 已缓存 2026-11、2026-12 两个月；分类明细懒加载正常
+```
+
 ## 2026-12-24 · v1.0.2
 
 ### 为什么更新

@@ -32,6 +32,7 @@
 0017_map_legacy_categories.sql         # 历史旧分类流水映射到 v3
 0018_finish_legacy_mapping.sql         # 第二轮历史映射（31 条不确定项人工确认归类）
 0019_category_rollover_toggle.sql       # 家庭级分类预算结转开关（默认开启）
+0020_category_rollover_rpc.sql          # 分类结转 RPC（get_category_rollovers）
 ```
 
 **新环境按编号顺序执行即可重建整个数据库。**
@@ -44,7 +45,8 @@
 - `0014`：新增 `create_transaction_with_tags` 9 参数版本、周期/推送表；
 - `0015`：前端 v3 分类模板；
 - `0016`：活动预算表与 `get_activity_summaries`；
-- `0017` / `0018`：历史分类映射（只改有把握的流水，不改变有效流水金额合计）。
+- `0017` / `0018`：历史分类映射（只改有把握的流水，不改变有效流水金额合计）；
+- `0020`（建议先执行）：分类结转改由 `get_category_rollovers` 计算，前端仅拉取当月流水；未执行时前端自动回退到本地结转计算，功能不受影响。
 
 旧前端在完成迁移后仍可工作；新前端在未迁移时分类/标签/活动查询会失败（刻意的部署闸门）。
 

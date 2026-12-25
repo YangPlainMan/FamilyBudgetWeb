@@ -6,7 +6,7 @@
  * security and RPC semantics are covered by the SQL tests in supabase/tests
  * (run against PostgreSQL in CI), not here.
  */
-import type { Session } from '@supabase/supabase-js'
+import type { Session } from '@supabase/auth-js'
 import { templateParents } from './categoryTemplate'
 
 type Row = Record<string, any>
@@ -207,6 +207,10 @@ const projectRow = (table: string, row: Row, spec: string | null): Row => {
         out.categories = category
           ? projectRow('categories', category, inner)
           : null
+      } else if (table === 'budget_periods' && name === 'budget_instances') {
+        out.budget_instances = tables.budget_instances
+          .filter((item) => item.period_id === row.id)
+          .map((item) => projectRow('budget_instances', item, inner))
       }
       continue
     }

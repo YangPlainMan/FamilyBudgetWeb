@@ -7,7 +7,7 @@ import {
   useRef,
   useState
 } from 'react'
-import type { Session } from '@supabase/supabase-js'
+import type { Session } from '@supabase/auth-js'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { supabase } from './lib/supabase'
 import { clearUserPins } from './lib/categoryPins'
@@ -19,14 +19,7 @@ import {
 } from './lib/authRecovery'
 import Login from './components/Login'
 import Home from './components/Home'
-import AddTransaction from './components/AddTransaction'
-import AccountMenu from './components/AccountMenu'
 import ResetPassword from './components/ResetPassword'
-import EditTransaction from './components/EditTransaction'
-import CategoryDetail from './components/CategoryDetail'
-import MonthTransactions from './components/MonthTransactions'
-import OutboxPanel from './components/OutboxPanel'
-import ReminderSettings from './components/ReminderSettings'
 import {
   compareDates,
   daysInMonth,
@@ -81,6 +74,7 @@ import type { TagRow } from './lib/tags'
 import type { UpdateCheckState } from './lib/updateCheck'
 import {
   clearUserCache,
+  readCachedMonth,
   readRangeCache,
   readUserCache,
   writeBootstrapCache,
@@ -123,6 +117,13 @@ const RecurringPage = lazy(() => import('./components/RecurringPage'))
 const ActivityPage = lazy(() => import('./components/ActivityPage'))
 const ChangePasswordPage = lazy(() => import('./components/ChangePasswordPage'))
 const ChangeEmailPage = lazy(() => import('./components/ChangeEmailPage'))
+const AddTransaction = lazy(() => import('./components/AddTransaction'))
+const AccountMenu = lazy(() => import('./components/AccountMenu'))
+const EditTransaction = lazy(() => import('./components/EditTransaction'))
+const CategoryDetail = lazy(() => import('./components/CategoryDetail'))
+const MonthTransactions = lazy(() => import('./components/MonthTransactions'))
+const OutboxPanel = lazy(() => import('./components/OutboxPanel'))
+const ReminderSettings = lazy(() => import('./components/ReminderSettings'))
 
 type ScreenEntry =
   | 'account'
@@ -765,15 +766,63 @@ export default function App() {
     async (anchor: LocalDate) => {
       const active = householdRef.current
       if (!active) return
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return
       // Rapid previous/next taps can resolve out of order. Only the latest
       // request may update the home month.
       const seq = ++homeSeq.current
+      const userId = session?.user?.id
+      const settings = settingsFromHousehold(active)
+      const periodStart = isoDate(monthlyPeriod(anchor, settings).start)
+      const offlineNow =
+        typeof navigator !== 'undefined' && navigator.onLine === false
+
       setLoading(true)
+      if (offlineNow) {
+        const cached = userId
+          ? await readCachedMonth(userId, active.id, periodStart).catch(
+              () => null
+            )
+          : null
+        if (seq !== homeSeq.current) return
+        if (cached) {
+          intendedPeriod.current =
+            cached.monthly?.period.start ??
+            monthlyPeriod(anchor, settings).start
+          setData(cached)
+          dataHouseholdRef.current = active.id
+          setCategories(cached.categories)
+          setError(null)
+        } else {
+          setError('当前处于离线状态，且没有这个月份的本地缓存。')
+        }
+        setLoading(false)
+        return
+      }
+
+      const cachedPromise = userId
+        ? readCachedMonth(userId, active.id, periodStart).catch(() => null)
+        : Promise.resolve(null)
+      // The home screen only needs the monthly snapshot. Loading the annual
+      // snapshot here would add two round trips to every app start.
+      const networkPromise = loadMonth(active, anchor, { includeAnnual: false })
+      let cachedApplied = false
+
+      const cached = await cachedPromise
+      if (seq !== homeSeq.current) {
+        networkPromise.catch(() => undefined)
+        return
+      }
+      if (cached) {
+        intendedPeriod.current =
+          cached.monthly?.period.start ?? monthlyPeriod(anchor, settings).start
+        setData(cached)
+        dataHouseholdRef.current = active.id
+        setCategories(cached.categories)
+        setError(null)
+        cachedApplied = true
+      }
+
       try {
-        // The home screen only needs the monthly snapshot. Loading the annual
-        // snapshot here would add two round trips to every app start.
-        const next = await loadMonth(active, anchor, { includeAnnual: false })
+        const next = await networkPromise
         if (seq !== homeSeq.current) return
         if (householdRef.current?.id !== active.id) return
         intendedPeriod.current =
@@ -788,7 +837,7 @@ export default function App() {
         }
       } catch (err) {
         if (seq !== homeSeq.current) return
-        setError(userError(err))
+        if (!cachedApplied) setError(userError(err))
       } finally {
         if (seq === homeSeq.current) setLoading(false)
       }
@@ -2066,7 +2115,9 @@ export default function App() {
       )}
 
       {currentScreen === 'reminders' && (
-        <ReminderSettings household={household} onClose={popScreen} />
+        <Suspense fallback={pageFallback}>
+          <ReminderSettings household={household} onClose={popScreen} />
+        </Suspense>
       )}
 
       {currentScreen === 'password' && (
@@ -2102,120 +2153,130 @@ export default function App() {
       )}
 
       {showAdd && (
-        <AddTransaction
-          categories={categories}
-          tags={data.tags ?? []}
-          userId={session.user.id}
-          householdId={household.id}
-          onSave={handleAdd}
-          onClose={() => setShowAdd(false)}
-        />
+        <Suspense fallback={pageFallback}>
+          <AddTransaction
+            categories={categories}
+            tags={data.tags ?? []}
+            userId={session.user.id}
+            householdId={household.id}
+            onSave={handleAdd}
+            onClose={() => setShowAdd(false)}
+          />
+        </Suspense>
       )}
 
       {categoryDetail && (
-        <CategoryDetail
-          budget={categoryDetail}
-          transactions={data.transactions}
-          categories={data.categories}
-          memberNames={memberNames}
-          rollover={
-            data.rollovers?.[
-              categoryKey(categoryDetail.categoryId, categoryDetail.category)
-            ] ?? null
-          }
-          canEditTransaction={canEditTransaction}
-          onEditTransaction={setEditing}
-          onClose={() => setCategoryDetail(null)}
-        />
+        <Suspense fallback={pageFallback}>
+          <CategoryDetail
+            budget={categoryDetail}
+            transactions={data.transactions}
+            categories={data.categories}
+            memberNames={memberNames}
+            rollover={
+              data.rollovers?.[
+                categoryKey(categoryDetail.categoryId, categoryDetail.category)
+              ] ?? null
+            }
+            canEditTransaction={canEditTransaction}
+            onEditTransaction={setEditing}
+            onClose={() => setCategoryDetail(null)}
+          />
+        </Suspense>
       )}
 
       {detail && (
-        <MonthTransactions
-          type={detail.type}
-          preset={detail.preset}
-          onPresetChange={handleDetailPreset}
-          anchor={detail.anchor}
-          rangeAnchor={detail.rangeAnchor}
-          range={detail.range}
-          customStart={detail.customStart}
-          customEnd={detail.customEnd}
-          customError={detail.customError}
-          onCustomStartChange={handleDetailCustomStart}
-          onCustomEndChange={handleDetailCustomEnd}
-          onPrevYear={() => handleDetailYear(-1)}
-          onNextYear={() => handleDetailYear(1)}
-          canGoNextYear={canGoNextDetailYear}
-          transactions={detail.transactions}
-          categories={data.categories}
-          settings={settings}
-          loading={detail.loading}
-          error={detail.error}
-          memberNames={memberNames}
-          canGoNext={compareDates(detail.anchor, currentPeriod.start) < 0}
-          canEditTransaction={canEditTransaction}
-          onEditTransaction={setEditing}
-          onPrev={goDetailPrev}
-          onNext={goDetailNext}
-          onRetry={retryDetail}
-          onClose={closeDetail}
-        />
+        <Suspense fallback={pageFallback}>
+          <MonthTransactions
+            type={detail.type}
+            preset={detail.preset}
+            onPresetChange={handleDetailPreset}
+            anchor={detail.anchor}
+            rangeAnchor={detail.rangeAnchor}
+            range={detail.range}
+            customStart={detail.customStart}
+            customEnd={detail.customEnd}
+            customError={detail.customError}
+            onCustomStartChange={handleDetailCustomStart}
+            onCustomEndChange={handleDetailCustomEnd}
+            onPrevYear={() => handleDetailYear(-1)}
+            onNextYear={() => handleDetailYear(1)}
+            canGoNextYear={canGoNextDetailYear}
+            transactions={detail.transactions}
+            categories={data.categories}
+            settings={settings}
+            loading={detail.loading}
+            error={detail.error}
+            memberNames={memberNames}
+            canGoNext={compareDates(detail.anchor, currentPeriod.start) < 0}
+            canEditTransaction={canEditTransaction}
+            onEditTransaction={setEditing}
+            onPrev={goDetailPrev}
+            onNext={goDetailNext}
+            onRetry={retryDetail}
+            onClose={closeDetail}
+          />
+        </Suspense>
       )}
 
       {editing && (
-        <EditTransaction
-          transaction={editing}
-          categories={categories}
-          tags={data.tags ?? []}
-          userId={session.user.id}
-          householdId={household.id}
-          onSave={saveEditing}
-          onDelete={deleteEditing}
-          onDiscardConflict={discardEditingConflict}
-          onClose={() => setEditing(null)}
-        />
+        <Suspense fallback={pageFallback}>
+          <EditTransaction
+            transaction={editing}
+            categories={categories}
+            tags={data.tags ?? []}
+            userId={session.user.id}
+            householdId={household.id}
+            onSave={saveEditing}
+            onDelete={deleteEditing}
+            onDiscardConflict={discardEditingConflict}
+            onClose={() => setEditing(null)}
+          />
+        </Suspense>
       )}
 
       {currentScreen === 'account' && (
-        <AccountMenu
-          email={email}
-          userId={session.user.id}
-          displayName={accountName}
-          avatarInitial={avatarInitial}
-          version={appVersion}
-          householdName={household.name}
-          role={roleText(role)}
-          canManage={isAdmin}
-          onClose={popScreen}
-          onOpenFamily={() => pushScreen('family')}
-          onOpenEmail={() => pushScreen('email')}
-          onOpenPassword={() => pushScreen('password')}
-          onOpenBudget={openBudget}
-          onOpenData={() => pushScreen('data')}
-          onOpenCategories={() => {
-            if (!isAdmin) {
-              setError('只有所有者/管理员可以管理分类')
-              return
-            }
-            pushScreen('categories')
-          }}
-          onOpenTags={() => {
-            if (!isAdmin) {
-              setError('只有所有者/管理员可以管理标签')
-              return
-            }
-            pushScreen('tags')
-          }}
-          onOpenRecurring={() => pushScreen('recurring')}
-          onOpenActivities={() => pushScreen('activities')}
-          onOpenReminders={() => pushScreen('reminders')}
-          updateCheck={updateCheck}
-          forceRefreshing={forceRefreshing}
-          signingOut={signingOut}
-          onCheckUpdate={() => void checkForUpdates()}
-          onApplyUpdate={() => void applyUpdate()}
-          onForceRefresh={() => void forceRefresh()}
-          onSignOut={() => void signOut()}
-        />
+        <Suspense fallback={pageFallback}>
+          <AccountMenu
+            email={email}
+            userId={session.user.id}
+            displayName={accountName}
+            avatarInitial={avatarInitial}
+            version={appVersion}
+            householdName={household.name}
+            role={roleText(role)}
+            canManage={isAdmin}
+            onClose={popScreen}
+            onOpenFamily={() => pushScreen('family')}
+            onOpenEmail={() => pushScreen('email')}
+            onOpenPassword={() => pushScreen('password')}
+            onOpenBudget={openBudget}
+            onOpenData={() => pushScreen('data')}
+            onOpenCategories={() => {
+              if (!isAdmin) {
+                setError('只有所有者/管理员可以管理分类')
+                return
+              }
+              pushScreen('categories')
+            }}
+            onOpenTags={() => {
+              if (!isAdmin) {
+                setError('只有所有者/管理员可以管理标签')
+                return
+              }
+              pushScreen('tags')
+            }}
+            onOpenRecurring={() => pushScreen('recurring')}
+            onOpenActivities={() => pushScreen('activities')}
+            onOpenReminders={() => pushScreen('reminders')}
+            updateCheck={updateCheck}
+            forceRefreshing={forceRefreshing}
+            signingOut={signingOut}
+            onCheckUpdate={() => void checkForUpdates()}
+            onApplyUpdate={() => void applyUpdate()}
+            onForceRefresh={() => void forceRefresh()}
+            onSignOut={() => void signOut()}
+          />
+        </Suspense>
       )}
 
       {currentScreen === 'family' && (
@@ -2238,15 +2299,17 @@ export default function App() {
       )}
 
       {showOutbox && (
-        <OutboxPanel
-          ops={outbox}
-          syncing={syncingOutbox}
-          online={online}
-          onClose={() => setShowOutbox(false)}
-          onSync={handleSyncOutbox}
-          onForce={handleForceOutbox}
-          onDiscard={handleDiscardOutbox}
-        />
+        <Suspense fallback={pageFallback}>
+          <OutboxPanel
+            ops={outbox}
+            syncing={syncingOutbox}
+            online={online}
+            onClose={() => setShowOutbox(false)}
+            onSync={handleSyncOutbox}
+            onForce={handleForceOutbox}
+            onDiscard={handleDiscardOutbox}
+          />
+        </Suspense>
       )}
 
       {undoDelete && (

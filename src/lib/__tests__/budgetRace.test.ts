@@ -54,7 +54,16 @@ vi.mock('../supabase', () => {
           data: {
             id: 'p-monthly',
             start_date: '2026-12-01',
-            end_date: '2027-01-01'
+            end_date: '2027-01-01',
+            budget_instances: [
+              {
+                id: 'bi-monthly',
+                scope: 'monthly_total',
+                category_id: null,
+                amount_cents: 300000,
+                source_plan_id: 'plan-m'
+              }
+            ]
           },
           error: null
         }

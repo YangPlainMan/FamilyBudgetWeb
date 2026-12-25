@@ -44,6 +44,7 @@ import {
   materializeAnnual,
   materializeMonthly,
   monthlyPeriod,
+  nextMonthlyPeriod,
   previousMonthlyPeriod,
   type Budget,
   type BudgetCycleSettings,
@@ -810,7 +811,9 @@ const loadSnapshot = async (
 
   const { data: periodRow, error: periodError } = await supabase
     .from('budget_periods')
-    .select('id, start_date, end_date')
+    .select(
+      'id, start_date, end_date, budget_instances(id, scope, category_id, amount_cents, source_plan_id)'
+    )
     .eq('household_id', householdId)
     .eq('kind', kind)
     .eq('start_date', isoDate(period.start))
@@ -822,12 +825,18 @@ const loadSnapshot = async (
   let rows: any[]
 
   if (periodId) {
-    const { data: instances, error } = await supabase
-      .from('budget_instances')
-      .select('id, scope, category_id, amount_cents, source_plan_id')
-      .eq('period_id', periodId)
-    if (error) throw new Error(errorMessage(error))
-    rows = (instances ?? []) as any[]
+    const embedded = (periodRow as any)?.budget_instances
+    if (Array.isArray(embedded)) {
+      rows = embedded as any[]
+    } else {
+      // Fallback for older mocks/clients without embedded relation support.
+      const { data: instances, error } = await supabase
+        .from('budget_instances')
+        .select('id, scope, category_id, amount_cents, source_plan_id')
+        .eq('period_id', periodId)
+      if (error) throw new Error(errorMessage(error))
+      rows = (instances ?? []) as any[]
+    }
   } else {
     const materialized =
       kind === 'monthly'
@@ -977,7 +986,7 @@ const attachTagsToTransactions = async (
   transactions: TransactionRecord[],
   tags: TagRow[]
 ): Promise<TransactionRecord[]> => {
-  if (transactions.length === 0) {
+  if (transactions.length === 0 || tags.length === 0) {
     return transactions.map((transaction) => ({
       ...transaction,
       tags: transaction.tags ?? []
@@ -1079,7 +1088,13 @@ export const computeRollovers = (
       planStart && compareDates(planStart, yearPeriod.start) > 0
         ? planStart
         : yearPeriod.start
-    const startPeriod = monthlyPeriod(startDate, settings)
+    let startPeriod = monthlyPeriod(startDate, settings)
+    // selectedPlans activates a plan only from the first period whose start
+    // is >= effectiveFrom. If effectiveFrom falls mid-cycle (custom
+    // monthlyStartDay), that is the next cycle, not the containing one.
+    if (planStart && compareDates(startPeriod.start, planStart) < 0) {
+      startPeriod = nextMonthlyPeriod(startPeriod, settings)
+    }
 
     if (compareDates(startPeriod.start, period.end) >= 0) {
       continue
@@ -1241,6 +1256,32 @@ export const deleteActivity = async (activityId: string): Promise<void> => {
   }
 }
 
+const mapRolloverRpcRows = (
+  rows: unknown[]
+): Record<string, CategoryRollover> => {
+  const rollovers: Record<string, CategoryRollover> = {}
+  for (const raw of rows) {
+    const row = raw as Record<string, unknown>
+    const categoryId = row.category_id
+    if (typeof categoryId !== 'string') continue
+    const number = (value: unknown) => Number(value ?? 0)
+    rollovers[categoryId] = {
+      carryoverCents: number(row.carryover_cents),
+      monthlyAvailableCents: number(row.monthly_available_cents),
+      annualBudgetCents: number(row.annual_budget_cents),
+      annualSpentCents: number(row.annual_spent_cents),
+      annualRemainingCents: number(row.annual_remaining_cents),
+      monthsElapsed: number(row.months_elapsed),
+      lastMonthBalanceCents:
+        row.last_month_balance_cents === null ||
+        row.last_month_balance_cents === undefined
+          ? null
+          : number(row.last_month_balance_cents)
+    }
+  }
+  return rollovers
+}
+
 export const loadMonth = async (
   household: Household,
   anchor: LocalDate,
@@ -1251,63 +1292,129 @@ export const loadMonth = async (
   const yearPeriod = annualPeriod(anchor, settings)
   const categoriesPromise = loadCategories(household.id)
 
-  // Categories, plans, tags and the annual transaction window load together.
-  // The annual window lets us calculate category rollover without a second
-  // query; tags are only attached to the selected month's transactions.
-  const [categories, plans, yearTransactions, tags, recurring, activities] =
-    await Promise.all([
-      categoriesPromise,
-      loadPlans(household.id, categoriesPromise),
-      loadTransactions(household.id, yearPeriod.start, yearPeriod.end),
-      loadTags(household.id),
-      loadRecurringData(household.id),
-      loadActivities(household.id)
-    ])
-  const taggedYearTransactions = await attachTagsToTransactions(
-    household.id,
-    yearTransactions,
-    tags
-  )
-  const budgetYearTransactions = excludeActivityTransactions(
-    taggedYearTransactions,
-    activities
-  )
-  const transactions = taggedYearTransactions.filter(
-    (transaction) =>
-      compareDates(transaction.occurredOn, period.start) >= 0 &&
-      compareDates(transaction.occurredOn, period.end) < 0
-  )
+  // Rollover is computed in Postgres (get_category_rollovers) so we only need
+  // the selected month's transactions. If the RPC is unavailable (migration
+  // not applied yet) or returns nothing for a freshly materialized snapshot,
+  // fall back to the local computation over the full budget year.
+  const rolloverRpcPromise = (async () => {
+    try {
+      const { data, error } = await supabase.rpc('get_category_rollovers', {
+        p_household_id: household.id,
+        p_anchor: isoDate(anchor)
+      })
+      if (error || !Array.isArray(data)) return null
+      return mapRolloverRpcRows(data)
+    } catch {
+      return null
+    }
+  })()
+
+  const [
+    categories,
+    plans,
+    tags,
+    recurring,
+    activities,
+    rpcRollovers,
+    monthTransactions
+  ] = await Promise.all([
+    categoriesPromise,
+    loadPlans(household.id, categoriesPromise),
+    loadTags(household.id),
+    loadRecurringData(household.id),
+    loadActivities(household.id),
+    rolloverRpcPromise,
+    loadTransactions(household.id, period.start, period.end)
+  ])
   const categoryNames = new Map(categories.map((row) => [row.id, row.name]))
 
-  const monthly = await loadSnapshot(
-    household.id,
-    'monthly',
-    anchor,
-    settings,
-    plans,
-    categoryNames,
-    household.owner_id
-  )
-  const annual = options.includeAnnual
-    ? await loadSnapshot(
-        household.id,
-        'annual',
-        anchor,
-        settings,
-        plans,
-        categoryNames,
-        household.owner_id
-      )
-    : null
+  const [monthly, annual, transactions] = await Promise.all([
+    loadSnapshot(
+      household.id,
+      'monthly',
+      anchor,
+      settings,
+      plans,
+      categoryNames,
+      household.owner_id
+    ),
+    options.includeAnnual
+      ? loadSnapshot(
+          household.id,
+          'annual',
+          anchor,
+          settings,
+          plans,
+          categoryNames,
+          household.owner_id
+        )
+      : Promise.resolve(null),
+    attachTagsToTransactions(household.id, monthTransactions, tags)
+  ])
 
-  const rollovers = computeRollovers(
-    monthly,
-    plans,
-    budgetYearTransactions,
-    settings,
-    yearPeriod,
-    { rolloverEnabled: household.category_rollover_enabled !== false }
+  const hasCategoryBudgets = (monthly?.budgets ?? []).some(
+    (budget) => budget.scope === 'monthlyCategory'
   )
+  let rollovers: Record<string, CategoryRollover>
+  if (
+    rpcRollovers &&
+    (!hasCategoryBudgets || Object.keys(rpcRollovers).length > 0)
+  ) {
+    rollovers = rpcRollovers
+  } else {
+    const yearTransactions = await loadTransactions(
+      household.id,
+      yearPeriod.start,
+      yearPeriod.end
+    )
+    // Only activity-range expense rows need tags so rollover can exclude
+    // independent activities.
+    const independentActivities = activities.filter(
+      (activity) => !activity.includeInDailyBudget
+    )
+    const tagIds = new Set<string>()
+    if (independentActivities.length > 0) {
+      for (const transaction of yearTransactions) {
+        if (transaction.type !== 'expense' && transaction.type !== 'refund') {
+          continue
+        }
+        if (
+          independentActivities.some(
+            (activity) =>
+              compareDates(transaction.occurredOn, activity.startDate) >= 0 &&
+              compareDates(transaction.occurredOn, activity.endDate) <= 0
+          )
+        ) {
+          tagIds.add(transaction.id)
+        }
+      }
+    }
+    const tagTargets = yearTransactions.filter((transaction) =>
+      tagIds.has(transaction.id)
+    )
+    const taggedTargets = await attachTagsToTransactions(
+      household.id,
+      tagTargets,
+      tags
+    )
+    const taggedById = new Map(
+      taggedTargets.map((transaction) => [transaction.id, transaction])
+    )
+    const budgetYearTransactions = excludeActivityTransactions(
+      yearTransactions.map(
+        (transaction) => taggedById.get(transaction.id) ?? transaction
+      ),
+      activities
+    )
+    rollovers = computeRollovers(
+      monthly,
+      plans,
+      budgetYearTransactions,
+      settings,
+      yearPeriod,
+      { rolloverEnabled: household.category_rollover_enabled !== false }
+    )
+  }
 
   return {
     plans,

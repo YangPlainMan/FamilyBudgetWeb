@@ -90,17 +90,22 @@ export const writeMonthCache = (
 ) => {
   const current = readUserCache(userId)
   if (!current || current.bootstrap.household.id !== householdId) return
+  const periodStart = isoDate(data.monthly?.period.start ?? anchor)
   writeCache(userId, {
     ...current,
     savedAt: Date.now(),
     month: {
       householdId,
       anchor: isoDate(anchor),
-      periodStart: isoDate(data.monthly?.period.start ?? anchor),
+      periodStart,
       savedAt: Date.now(),
       data
     }
   })
+  // Keep a multi-month IndexedDB cache so switching months can show cached
+  // data immediately (and work offline). Fire-and-forget: localStorage remains
+  // the synchronous fast path for the current month.
+  void writeCachedMonth(userId, householdId, periodStart, data)
 }
 
 export const clearUserCache = (userId: string) => {
@@ -120,6 +125,7 @@ export const clearUserCache = (userId: string) => {
   } catch {
     // Ignore.
   }
+  void clearCachedMonthsForUser(userId)
 }
 
 // ---------------------------------------------------------------------------
@@ -233,4 +239,187 @@ export const writeRangeCache = (
   } catch {
     // Cache is best-effort; ignore quota/private-mode failures.
   }
+}
+
+// ---------------------------------------------------------------------------
+// Multi-month IndexedDB cache (selected month + recently visited months).
+// localStorage keeps only the latest month for synchronous first paint;
+// IndexedDB stores up to MAX_CACHED_MONTHS per user so previous/next month
+// navigation and offline reading can reuse cached MonthData.
+
+const MONTH_DB_NAME = 'familybudget-cache'
+const MONTH_DB_VERSION = 1
+const MONTH_STORE = 'months'
+const MAX_CACHED_MONTHS = 24
+const MONTH_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
+
+interface CachedMonthRecord {
+  key: string
+  userId: string
+  householdId: string
+  periodStart: string
+  savedAt: number
+  data: MonthData
+}
+
+const monthStorageKey = (
+  userId: string,
+  householdId: string,
+  periodStart: string
+) => `${userId}|${householdId}|${periodStart}`
+
+const openMonthDb = (): Promise<IDBDatabase | null> =>
+  new Promise((resolve) => {
+    if (typeof indexedDB === 'undefined') {
+      resolve(null)
+      return
+    }
+    try {
+      const request = indexedDB.open(MONTH_DB_NAME, MONTH_DB_VERSION)
+      request.onupgradeneeded = () => {
+        const db = request.result
+        if (!db.objectStoreNames.contains(MONTH_STORE)) {
+          const store = db.createObjectStore(MONTH_STORE, { keyPath: 'key' })
+          store.createIndex('userId', 'userId', { unique: false })
+        }
+      }
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => resolve(null)
+      request.onblocked = () => resolve(null)
+    } catch {
+      resolve(null)
+    }
+  })
+
+export const readCachedMonth = async (
+  userId: string,
+  householdId: string,
+  periodStart: string
+): Promise<MonthData | null> => {
+  const db = await openMonthDb()
+  if (!db) return null
+  return new Promise((resolve) => {
+    try {
+      const transaction = db.transaction(MONTH_STORE, 'readonly')
+      const request = transaction
+        .objectStore(MONTH_STORE)
+        .get(monthStorageKey(userId, householdId, periodStart))
+      request.onsuccess = () => {
+        const record = request.result as CachedMonthRecord | undefined
+        if (
+          !record ||
+          record.userId !== userId ||
+          record.householdId !== householdId ||
+          record.periodStart !== periodStart ||
+          !Number.isFinite(record.savedAt) ||
+          Date.now() - record.savedAt > MONTH_MAX_AGE_MS
+        ) {
+          resolve(null)
+        } else {
+          resolve(record.data)
+        }
+      }
+      request.onerror = () => resolve(null)
+      transaction.oncomplete = () => db.close()
+      transaction.onerror = () => {
+        db.close()
+        resolve(null)
+      }
+      transaction.onabort = () => {
+        db.close()
+        resolve(null)
+      }
+    } catch {
+      db.close()
+      resolve(null)
+    }
+  })
+}
+
+export const writeCachedMonth = async (
+  userId: string,
+  householdId: string,
+  periodStart: string,
+  data: MonthData
+): Promise<void> => {
+  const db = await openMonthDb()
+  if (!db) return
+  const now = Date.now()
+  await new Promise<void>((resolve) => {
+    try {
+      const transaction = db.transaction(MONTH_STORE, 'readwrite')
+      const store = transaction.objectStore(MONTH_STORE)
+      store.put({
+        key: monthStorageKey(userId, householdId, periodStart),
+        userId,
+        householdId,
+        periodStart,
+        savedAt: now,
+        data
+      } satisfies CachedMonthRecord)
+
+      const index = store.index('userId')
+      const request = index.getAll(userId)
+      request.onsuccess = () => {
+        const records = (request.result ?? []) as CachedMonthRecord[]
+        const sorted = [...records].sort((a, b) => b.savedAt - a.savedAt)
+        let kept = 0
+        for (const record of sorted) {
+          const fresh = now - record.savedAt <= MONTH_MAX_AGE_MS
+          if (fresh && kept < MAX_CACHED_MONTHS) {
+            kept += 1
+            continue
+          }
+          store.delete(record.key)
+        }
+      }
+      transaction.oncomplete = () => {
+        db.close()
+        resolve()
+      }
+      transaction.onerror = () => {
+        db.close()
+        resolve()
+      }
+      transaction.onabort = () => {
+        db.close()
+        resolve()
+      }
+    } catch {
+      db.close()
+      resolve()
+    }
+  })
+}
+
+export const clearCachedMonthsForUser = async (
+  userId: string
+): Promise<void> => {
+  const db = await openMonthDb()
+  if (!db) return
+  await new Promise<void>((resolve) => {
+    try {
+      const transaction = db.transaction(MONTH_STORE, 'readwrite')
+      const store = transaction.objectStore(MONTH_STORE)
+      const request = store.index('userId').getAllKeys(userId)
+      request.onsuccess = () => {
+        for (const key of request.result ?? []) store.delete(key)
+      }
+      transaction.oncomplete = () => {
+        db.close()
+        resolve()
+      }
+      transaction.onerror = () => {
+        db.close()
+        resolve()
+      }
+      transaction.onabort = () => {
+        db.close()
+        resolve()
+      }
+    } catch {
+      db.close()
+      resolve()
+    }
+  })
 }

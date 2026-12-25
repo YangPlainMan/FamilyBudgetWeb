@@ -1,7 +1,7 @@
 {
   "name": "familybudget-web",
   "private": true,
-  "version": "1.0.2",
+  "version": "1.0.3",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -18,7 +18,9 @@
     "test:db": "bash scripts/test-db.sh"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.120.0",
+    "@supabase/auth-js": "^2.120.0",
+    "@supabase/postgrest-js": "^2.120.0",
+    "@supabase/realtime-js": "^2.120.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -35,6 +37,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "eslint": "^9.39.5",
     "eslint-plugin-react-hooks": "^7.1.1",
+    "fake-indexeddb": "^6.2.9",
     "globals": "^17.15.0",
     "prettier": "^3.10.3",
     "typescript": "^7.0.2",

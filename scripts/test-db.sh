@@ -38,7 +38,8 @@ for t in \
   supabase/tests/integrity_0012_test.sql \
   supabase/tests/integrity_0014_test.sql \
   supabase/tests/integrity_0015_test.sql \
-  supabase/tests/integrity_0016_test.sql; do
+  supabase/tests/integrity_0016_test.sql \
+  supabase/tests/rollover_rpc_test.sql; do
   echo "== $t"
   run_sql < "$t"
 done

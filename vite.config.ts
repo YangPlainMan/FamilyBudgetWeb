@@ -19,7 +19,7 @@ export default defineConfig(() => {
       react(),
       VitePWA({
         registerType: 'prompt',
-        includeAssets: ['icons/icon-180.png', 'icons/icon.svg'],
+        includeAssets: ['icons/icon.svg'],
         manifest: {
           name: 'FamilyBudget',
           short_name: 'FamilyBudget',
@@ -43,9 +43,25 @@ export default defineConfig(() => {
         },
         workbox: {
           navigateFallback: 'index.html',
-          globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+          // PNG icons are requested by the OS/browser directly (install,
+          // splash, manifest), so keep them out of the upfront precache
+          // download and cache them lazily on first use instead.
+          globPatterns: ['**/*.{js,css,html,svg,woff2}'],
           importScripts: ['push-sw.js'],
-          cleanupOutdatedCaches: true
+          cleanupOutdatedCaches: true,
+          runtimeCaching: [
+            {
+              urlPattern: /\/icons\/.*\.(?:png|svg)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'icons',
+                expiration: {
+                  maxEntries: 16,
+                  maxAgeSeconds: 30 * 24 * 60 * 60
+                }
+              }
+            }
+          ]
         }
       })
     ]
