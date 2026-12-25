@@ -744,11 +744,19 @@ export default function Home({
                   >
                     {group.isOverspentSummary
                       ? `超支 ¥${money(overspentTotalCents)}`
-                      : `${moneyWithSign(group.subtotalSpent)}${
-                          group.hasBudget
-                            ? ` / ¥${money(group.subtotalAvailable)}`
-                            : ' · 未设置预算'
-                        }`}
+                      : (() => {
+                          const remaining =
+                            group.subtotalAvailable - group.subtotalSpent
+                          const remainingLabel =
+                            remaining < 0
+                              ? `-¥${money(-remaining)}`
+                              : `¥${money(remaining)}`
+                          return `${moneyWithSign(group.subtotalSpent)}${
+                            group.hasBudget
+                              ? ` / ${remainingLabel}`
+                              : ' · 未设置预算'
+                          }`
+                        })()}
                   </span>
                 </div>
                 {group.rows.map(
@@ -756,7 +764,6 @@ export default function Home({
                     budget,
                     category,
                     rollover,
-                    availableCents,
                     projectionValue,
                     ratio,
                     carryover,
@@ -792,7 +799,11 @@ export default function Home({
                             {configured
                               ? `本月已花 ${moneyWithSign(
                                   projectionValue.spentCents
-                                )} / 本月可用 ¥${money(availableCents)}`
+                                )} / 本月可用 ${
+                                  projectionValue.remainingCents < 0
+                                    ? `-¥${money(-projectionValue.remainingCents)}`
+                                    : `¥${money(projectionValue.remainingCents)}`
+                                }`
                               : `${moneyWithSign(
                                   projectionValue.spentCents
                                 )} · 未设置预算`}
