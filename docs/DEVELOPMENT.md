@@ -74,7 +74,7 @@ FamilyBudgetWeb/
 │   └── styles.css
 ├── e2e/app.spec.ts             # Playwright E2E
 ├── supabase/
-│   ├── migrations/             # 0001–0018 SQL 迁移
+│   ├── migrations/             # 0001–0024 SQL 迁移
 │   ├── tests/                  # PostgreSQL SQL 集成测试
 │   ├── email-templates/        # 认证邮件中文 HTML 模板
 │   ├── deploy.sh / query.sh    # Management API 执行 SQL
@@ -274,7 +274,8 @@ GitHub Actions 会自动构建并发布；手机上刷新页面即可，添加�
 
 - `.github/workflows/budget-reminders.yml`：每天 12:00 UTC（北京时间 20:00）运行
   `scripts/send-budget-reminders.mjs`，发送预算提醒（需要 Secrets：`VAPID_PRIVATE_KEY`、
-  `VAPID_SUBJECT`，以及现有的 `SUPABASE_SERVICE_ROLE_KEY`）；
+  `VAPID_SUBJECT`，仓库变量 `VAPID_PUBLIC_KEY`，以及现有的
+  `SUPABASE_SERVICE_ROLE_KEY`；脚本不再提供默认邮箱或默认公钥，缺失时会直接报错）；
 - `.github/workflows/backup.yml`：每日加密数据库备份，脚本 `scripts/backup.mjs` /
   `scripts/restore-backup.mjs`，步骤见 [BACKUP.md](BACKUP.md)；
 - `scripts/delete-account.mjs`：账号/数据删除脚本；

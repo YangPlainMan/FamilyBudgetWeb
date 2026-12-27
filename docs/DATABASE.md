@@ -33,6 +33,10 @@
 0018_finish_legacy_mapping.sql         # 第二轮历史映射（31 条不确定项人工确认归类）
 0019_category_rollover_toggle.sql       # 家庭级分类预算结转开关（默认开启）
 0020_category_rollover_rpc.sql          # 分类结转 RPC（get_category_rollovers）
+0021_membership_insert_hardening.sql    # 收紧成员自插入策略（仅允许 invited member；管理员不可插入 owner）
+0022_household_owner_immutable.sql      # households.owner_id 不可变更（BEFORE UPDATE 触发器 + WITH CHECK）
+0023_revoke_direct_transaction_writes.sql # 撤销 authenticated 对 transactions / transaction_tags 的直接写权限
+0024_swap_category_order_rpc.sql        # 分类排序交换 RPC（swap_category_sort_order，单事务原子交换）
 ```
 
 **新环境按编号顺序执行即可重建整个数据库。**
@@ -273,6 +277,10 @@ where bp.household_id = '<HOUSEHOLD_ID>';
   - `restore_transaction`
   - `import_transactions_atomic`
   - `import_budget_atomic`
+- `0023` 起撤销 `authenticated` 对 `transactions` / `transaction_tags` 的直接
+  INSERT/UPDATE/DELETE 权限（保留 SELECT 与 RPC / `service_role`），客户端只能经
+  RPC 写入，避免绕过服务端校验；`categories` / `budget_plans` / `budget_instances`
+  仍保留管理员直接写路径（前端保存预算/分类仍需直接写表）。
 - 流水 + 标签关联在同一事务内完成；
 - 导入的流水/标签/预算在单事务内完成；
 - 更新带乐观锁 `version`（SQLSTATE `40001`），并发修改会提示刷新，
@@ -313,7 +321,8 @@ where bp.household_id = '<HOUSEHOLD_ID>';
 - 提醒脚本：`scripts/send-budget-reminders.mjs`；
 - GitHub Actions：`.github/workflows/budget-reminders.yml`，每天 12:00 UTC（北京时间 20:00）；
 - 条件：本月净支出达到月度总预算 80% 或超支；
-- Secrets：`VAPID_PRIVATE_KEY`、`VAPID_SUBJECT`、`SUPABASE_SERVICE_ROLE_KEY`；
+- Secrets：`VAPID_PRIVATE_KEY`、`VAPID_SUBJECT`、`SUPABASE_SERVICE_ROLE_KEY`，
+  以及仓库变量 `VAPID_PUBLIC_KEY`（脚本强制要求，不再使用硬编码默认值）；
 - 推送只对已订阅设备生效。
 
 ---
@@ -374,7 +383,7 @@ where bp.household_id = '<HOUSEHOLD_ID>';
 
 ### SQL 集成测试
 
-本地/CI 用临时 PostgreSQL 16 从零执行 `0001`–`0018` 迁移 + SQL 测试，
+本地/CI 用临时 PostgreSQL 16 从零执行 `0001`–`0024` 迁移 + SQL 测试，
 详见 [TESTING.md](TESTING.md) 与 [../supabase/README.md](../supabase/README.md)。
 
 测试文件：

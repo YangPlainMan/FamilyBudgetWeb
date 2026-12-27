@@ -76,6 +76,9 @@ $$;
 
 -- MARK: - Summary calculation
 
+-- 0023: direct transaction / transaction_tags writes are revoked for
+-- authenticated, so seed the read-only fixture rows as superuser.
+reset role;
 insert into public.transactions
   (id, household_id, created_by, type, amount_cents, category_id,
    occurred_at, occurred_on, note)
@@ -95,6 +98,8 @@ values
   ('e5555555-0000-4000-8000-000000000001', 'f5555555-5555-4555-8555-555555555555'),
   ('e5555555-0000-4000-8000-000000000002', 'f5555555-5555-4555-8555-555555555555'),
   ('e5555555-0000-4000-8000-000000000003', 'f5555555-5555-4555-8555-555555555555');
+set role authenticated;
+set request.jwt.claims = '{"sub":"a5555555-5555-4555-8555-555555555555","role":"authenticated"}';
 
 do $$
 declare
@@ -110,9 +115,12 @@ end;
 $$;
 
 -- A transaction outside the activity date range is not counted.
+reset role;
 update public.transactions
 set occurred_on = '2027-03-01', occurred_at = '2027-03-01T12:00:00Z'
 where id = 'e5555555-0000-4000-8000-000000000001';
+set role authenticated;
+set request.jwt.claims = '{"sub":"a5555555-5555-4555-8555-555555555555","role":"authenticated"}';
 
 do $$
 declare

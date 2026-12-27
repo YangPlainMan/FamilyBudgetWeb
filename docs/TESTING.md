@@ -11,7 +11,7 @@
 |---|---|---|
 | 静态检查 | TypeScript、ESLint、Prettier | 类型、React Hooks、格式 |
 | 单元测试 | Vitest | 聚合/周期/结转/分类树/标签/CSV/JSON/缓存/金额边界/错误映射/分页/导入限制/时间范围等纯逻辑 |
-| SQL 集成测试 | PostgreSQL 16 + 临时集群 | 从零执行 0001–0018 迁移 + RLS/RPC/触发器/完整性/活动/标签/邀请测试 |
+| SQL 集成测试 | PostgreSQL 16 + 临时集群 | 从零执行 0001–0024 迁移 + RLS/RPC/触发器/完整性/活动/标签/邀请/安全加固测试 |
 | 浏览器 E2E | Playwright + 浏览器内 Supabase mock | 注册登录、记账编辑删除撤销、预算、分类/标签管理、导入导出、离线 outbox、周期、活动预算、时间范围、设置反馈、账户安全等关键路径 |
 | CI/CD | GitHub Actions | `check`、`db`、`e2e` 三个 job；部署前仍需通过测试 |
 
@@ -49,7 +49,7 @@ npm run test:db
 ## 3. 单元测试（Vitest）
 
 当前测试位于 `src/lib/__tests__/` 与 `src/components/__tests__/`，近期统计为
-**28 个文件 / 146 条用例**。
+**33 个文件 / 170 条用例**。
 
 主要覆盖模块与主题：
 
@@ -85,7 +85,7 @@ npm run check
 
 1. 用 `supabase/tests/ci_bootstrap.sql` 创建 `anon` / `authenticated` / `service_role`、
    `auth.users`、`auth.uid()` 和 `supabase_realtime` publication；
-2. 依次执行 `supabase/migrations/0001`–`0018`；
+2. 依次执行 `supabase/migrations/0001`–`0024`；
 3. 执行以下测试：
 
 ```text
@@ -95,6 +95,8 @@ supabase/tests/integrity_0012_test.sql
 supabase/tests/integrity_0014_test.sql
 supabase/tests/integrity_0015_test.sql
 supabase/tests/integrity_0016_test.sql
+supabase/tests/rollover_rpc_test.sql
+supabase/tests/security_hardening_test.sql
 ```
 
 ### 测试内容概览
@@ -108,7 +110,11 @@ supabase/tests/integrity_0016_test.sql
 - **integrity_0015_test.sql**：分类 v3 模板、父子结构、默认折叠、
   历史分类保留与迁移；
 - **integrity_0016_test.sql**：活动预算创建、同标签唯一、净支出统计、
-  日期范围过滤、外部家庭隔离。
+  日期范围过滤、外部家庭隔离；
+- **rollover_rpc_test.sql**：分类结转 RPC 口径（周期、结转开关、活动排除）；
+- **security_hardening_test.sql**（0021–0024）：非成员不能自封 owner/admin、
+  `households.owner_id` 不可变更、客户端直写 transactions/transaction_tags 被拒绝
+  （RPC 仍可用）、`swap_category_sort_order` 原子交换与权限/跨家庭校验。
 
 ### 对真实 Supabase 项目手动执行
 
@@ -121,6 +127,8 @@ supabase/tests/integrity_0016_test.sql
 ./supabase/query.sh supabase/tests/integrity_0014_test.sql
 ./supabase/query.sh supabase/tests/integrity_0015_test.sql
 ./supabase/query.sh supabase/tests/integrity_0016_test.sql
+./supabase/query.sh supabase/tests/rollover_rpc_test.sql
+./supabase/query.sh supabase/tests/security_hardening_test.sql
 ```
 
 > 测试会创建临时用户/家庭并在结束时清理。**在正式库上运行前先确认没有冲突的固定测试 UUID。**

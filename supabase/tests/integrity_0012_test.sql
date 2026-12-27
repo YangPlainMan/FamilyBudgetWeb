@@ -165,11 +165,14 @@ $$;
 
 -- MARK: - Member cannot import budgets
 
-set request.jwt.claims = '{"sub":"b2222222-2222-4222-8222-222222222222","role":"authenticated"}';
-
+-- 0021 tightened self-service membership inserts: non-admins may only
+-- self-insert an invited member row, so seed active membership as superuser.
+reset role;
 insert into public.household_members (household_id, user_id, role, status)
 values ('c3333333-3333-4333-8333-333333333333',
         'b2222222-2222-4222-8222-222222222222', 'member', 'active');
+set role authenticated;
+set request.jwt.claims = '{"sub":"b2222222-2222-4222-8222-222222222222","role":"authenticated"}';
 
 do $$
 begin

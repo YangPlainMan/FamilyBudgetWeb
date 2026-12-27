@@ -100,6 +100,10 @@ values
   ('e7777777-0000-4000-8000-000000000002', 'monthly_category', 'd7777777-0000-4000-8000-000000000002', 100000),
   ('e7777777-0000-4000-8000-000000000003', 'monthly_category', 'd7777777-0000-4000-8000-000000000003', 100000);
 
+-- 0023: direct transaction / transaction_tags writes are revoked for
+-- authenticated, so seed the read-only fixtures as superuser.
+reset role;
+
 -- Scenario 1: documented rollover example (Jan 1500, Feb-Nov 1800, open Dec)
 insert into public.transactions
   (id, household_id, created_by, type, amount_cents, category_id, occurred_at, occurred_on)
@@ -135,6 +139,9 @@ values
   ('37777777-0000-4000-8000-000000000002', 'c7777777-0000-4000-8000-000000000003', 'a7777777-0000-4000-8000-000000000001', 'expense', 30000, 'd7777777-0000-4000-8000-000000000003', '2026-01-20T12:00:00Z', '2026-01-20');
 insert into public.transaction_tags (transaction_id, tag_id)
 values ('37777777-0000-4000-8000-000000000001', 'f7777777-0000-4000-8000-000000000003');
+
+set role authenticated;
+set request.jwt.claims = '{"sub":"a7777777-0000-4000-8000-000000000001","role":"authenticated"}';
 
 -- MARK: - Assertions
 

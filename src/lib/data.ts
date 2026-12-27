@@ -430,13 +430,19 @@ export const updateCategory = async (
   }
 }
 
-/** Swap two siblings' sort_order values (up/down buttons). */
+/**
+ * Swap two siblings' sort_order values (up/down buttons). Runs in one RPC
+ * transaction (0024) so a failure can never leave duplicate sort_order values.
+ */
 export const swapCategoryOrder = async (
   first: { id: string; sortOrder: number },
   second: { id: string; sortOrder: number }
 ): Promise<void> => {
-  await updateCategory(first.id, { sortOrder: second.sortOrder })
-  await updateCategory(second.id, { sortOrder: first.sortOrder })
+  const { error } = await supabase.rpc('swap_category_sort_order', {
+    p_first_id: first.id,
+    p_second_id: second.id
+  })
+  if (error) throw new Error(errorMessage(error))
 }
 
 const seedDefaultPlans = async (

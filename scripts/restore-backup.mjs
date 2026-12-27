@@ -1,17 +1,20 @@
 #!/usr/bin/env node
-// Restores a familybudget-backup-v1 file into a target Supabase project's
+// Restores a familybudget-backup-v1 file (plaintext JSON or the encrypted
+// familybudget-backup-v1-encrypted envelope) into a target Supabase project's
 // public schema using upserts (idempotent). Requires auth users referenced by
 // profiles / household owners to already exist in the target project.
 //
 // Usage:
 //   SUPABASE_URL=https://xxx.supabase.co SUPABASE_SERVICE_ROLE_KEY=... \
-//     node scripts/restore-backup.mjs --file backups/familybudget-xxx.json
-//   node scripts/restore-backup.mjs --file ... --dry-run
+//     [BACKUP_PASSPHRASE=...] \
+//     node scripts/restore-backup.mjs --file backups/familybudget-xxx.json.enc
+//   [BACKUP_PASSPHRASE=...] node scripts/restore-backup.mjs --file ... --dry-run
 
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { decryptBackup, isEncryptedBackup } from './backup-crypto.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -34,6 +37,8 @@ const TABLES = [
   { name: 'recurring_rules', conflict: 'id' },
   { name: 'recurring_occurrences', conflict: 'id' },
   { name: 'activities', conflict: 'id' },
+  // Kept for backward compatibility with older backups that still contain
+  // push subscriptions; new backups (backup.mjs) exclude this table.
   { name: 'push_subscriptions', conflict: 'id' }
 ]
 
@@ -71,7 +76,21 @@ const checksumTables = (tables) =>
 const main = async () => {
   const file = argValue('--file')
   if (!file) throw new Error('需要 --file <备份文件>')
-  const backup = JSON.parse(readFileSync(resolve(ROOT, file), 'utf8'))
+  loadDotEnv(resolve(ROOT, 'supabase/.env'))
+  let parsed
+  try {
+    parsed = JSON.parse(readFileSync(resolve(ROOT, file), 'utf8'))
+  } catch {
+    throw new Error('备份文件不是有效的 JSON')
+  }
+  let backup = parsed
+  if (isEncryptedBackup(parsed)) {
+    const passphrase = process.env.BACKUP_PASSPHRASE || ''
+    if (!passphrase) {
+      throw new Error('备份已加密：请设置 BACKUP_PASSPHRASE 后再恢复')
+    }
+    backup = decryptBackup(parsed, passphrase)
+  }
   if (backup.format !== 'familybudget-backup-v1') {
     throw new Error('不认识的备份格式')
   }
@@ -89,7 +108,6 @@ const main = async () => {
     return
   }
 
-  loadDotEnv(resolve(ROOT, 'supabase/.env'))
   const url = (process.env.SUPABASE_URL || '').replace(/\/$/, '')
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
   if (!url || !key) {

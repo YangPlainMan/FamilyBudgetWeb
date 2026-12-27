@@ -8,7 +8,7 @@
 //
 // Required env:
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
-//   VAPID_PRIVATE_KEY, VAPID_SUBJECT (e.g. mailto:you@example.com)
+//   VAPID_PRIVATE_KEY, VAPID_PUBLIC_KEY, VAPID_SUBJECT (e.g. mailto:you@example.com)
 // Optional:
 //   REMINDER_THRESHOLD (0..1, default 0.8), REMINDER_DRY_RUN=1
 
@@ -53,19 +53,24 @@ if (!url || !serviceKey) {
   process.exit(1)
 }
 
-const vapidSubject =
-  process.env.VAPID_SUBJECT || 'mailto:yangapplework@icloud.com'
+const vapidSubject = (process.env.VAPID_SUBJECT || '').trim()
+if (!vapidSubject) {
+  console.error(
+    '缺少 VAPID_SUBJECT（例如 mailto:you@example.com），请在环境变量或 GitHub Secrets 中配置'
+  )
+  process.exit(1)
+}
+const vapidPublicKey = (process.env.VAPID_PUBLIC_KEY || '').trim()
+if (!vapidPublicKey) {
+  console.error('缺少 VAPID_PUBLIC_KEY')
+  process.exit(1)
+}
 const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY || ''
 if (!vapidPrivateKey) {
   console.error('缺少 VAPID_PRIVATE_KEY')
   process.exit(1)
 }
-webpush.setVapidDetails(
-  vapidSubject,
-  process.env.VAPID_PUBLIC_KEY ||
-    'BC6IlixW1Np_KmNXFND47pY-gLAJHn1gKmzETaOY-jAhO7vQZi8Pa-lL0BkGZXG_ELnST-KRa-iFLMcq-IMA9zo',
-  vapidPrivateKey
-)
+webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey)
 
 const threshold = Number(process.env.REMINDER_THRESHOLD || '0.8')
 const dryRun = process.env.REMINDER_DRY_RUN === '1'

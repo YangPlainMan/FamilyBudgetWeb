@@ -7,6 +7,8 @@
 
 -- MARK: - Cleanup from a previous run
 
+delete from public.transactions where household_id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+delete from public.categories where household_id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 delete from public.households where id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 delete from auth.users where id in (
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -68,17 +70,34 @@ insert into public.budget_instances (id, period_id, scope, amount_cents)
 values ('11111111-2222-4333-8444-555555555555', 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
         'monthly_total', 300000);
 
-insert into public.transactions
-  (id, household_id, created_by, type, amount_cents, occurred_at, occurred_on, note)
+insert into public.categories
+  (id, household_id, name, kind, display_name, icon, color, sort_order)
 values
-  ('66666666-6666-4666-8666-666666666666', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'expense', 1000, now(), current_date, 'household'),
-  ('77777777-7777-4777-8777-777777777777', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'expense', 2000, now(), current_date, 'private');
+  ('44444444-1111-4111-8111-111111111111', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+   '测试分类', 'expense', '测试分类', '📦', '#DDDDDD', 0);
 
-update public.transactions
-set visibility = 'private'
-where id = '77777777-7777-4777-8777-777777777777';
+-- 0023: authenticated writes go through RPCs only.
+do $$
+begin
+  perform public.create_transaction_with_tags(
+    'dddddddd-dddd-4ddd-8ddd-dddddddddddd'::uuid, 'expense', 1000,
+    '44444444-1111-4111-8111-111111111111'::uuid,
+    '2026-12-01T12:00:00Z'::timestamptz, '2026-12-01'::date, 'household', '{}');
+end;
+$$;
+
+-- Private fixture row is seeded as superuser (clients cannot set visibility).
+reset role;
+insert into public.transactions
+  (id, household_id, created_by, type, amount_cents, category_id,
+   occurred_at, occurred_on, note, visibility)
+values
+  ('77777777-7777-4777-8777-777777777777', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'expense', 2000,
+   '44444444-1111-4111-8111-111111111111',
+   '2026-12-01T12:00:00Z', '2026-12-01', 'private', 'private');
+set role authenticated;
+set request.jwt.claims = '{"sub":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","role":"authenticated"}';
 
 -- MARK: - Outsider B sees nothing and cannot write
 
@@ -152,11 +171,23 @@ begin
   end;
   if not denied then raise exception 'FAIL: member created a budget plan'; end if;
 
-  insert into public.transactions
-    (id, household_id, created_by, type, amount_cents, occurred_at, occurred_on)
-  values
-    ('aaaaaaaa-1111-4111-8111-111111111111', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-     'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'expense', 500, now(), current_date);
+  -- Direct transaction writes are revoked for authenticated (0023); the
+  -- atomic RPC remains the supported write path for members.
+  begin
+    insert into public.transactions
+      (id, household_id, created_by, type, amount_cents, occurred_at, occurred_on)
+    values
+      ('aaaaaaaa-1111-4111-8111-111111111111', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+       'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'expense', 500, now(), current_date);
+    raise exception 'FAIL: member inserted a transaction directly';
+  exception
+    when insufficient_privilege then null;
+  end;
+
+  perform public.create_transaction_with_tags(
+    'dddddddd-dddd-4ddd-8ddd-dddddddddddd'::uuid, 'expense', 500,
+    '44444444-1111-4111-8111-111111111111'::uuid,
+    '2026-12-02T12:00:00Z'::timestamptz, '2026-12-02'::date, 'member', '{}');
 end;
 $$;
 
@@ -210,6 +241,8 @@ $$;
 reset role;
 select set_config('request.jwt.claims', '', false);
 
+delete from public.transactions where household_id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+delete from public.categories where household_id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 delete from public.households where id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 delete from auth.users where id in (
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',

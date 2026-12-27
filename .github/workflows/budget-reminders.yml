@@ -23,9 +23,11 @@ jobs:
         env:
           SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
+          VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}
         run: |
-          if [ -z "$SERVICE_KEY" ] || [ -z "$VAPID_PRIVATE_KEY" ]; then
-            echo "::error::Configure repository secrets SUPABASE_SERVICE_ROLE_KEY and VAPID_PRIVATE_KEY (see README)"
+          if [ -z "$SERVICE_KEY" ] || [ -z "$VAPID_PRIVATE_KEY" ] || [ -z "$VAPID_SUBJECT" ] || [ -z "$VAPID_PUBLIC_KEY" ]; then
+            echo "::error::Configure secrets SUPABASE_SERVICE_ROLE_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT and repository variable VAPID_PUBLIC_KEY (see docs/DEVELOPMENT.md)"
             exit 1
           fi
       - name: Send budget reminders

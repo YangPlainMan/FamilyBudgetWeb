@@ -29,6 +29,10 @@
 0018_finish_legacy_mapping.sql         # 第二轮历史映射（31 条不确定项按人工确认归类）
 0019_category_rollover_toggle.sql      # 家庭级分类预算结转开关（默认开启）
 0020_category_rollover_rpc.sql         # 分类结转 RPC（未执行时前端自动回退本地计算）
+0021_membership_insert_hardening.sql   # 收紧 household_members 自插入策略（禁止自封 owner/admin）
+0022_household_owner_immutable.sql     # 禁止修改 households.owner_id（触发器 + WITH CHECK）
+0023_revoke_direct_transaction_writes.sql # 撤销 authenticated 对 transactions/transaction_tags 的直接写权限
+0024_swap_category_order_rpc.sql       # 分类排序交换原子 RPC（swap_category_sort_order）
 ```
 
 0001–0003 为项目初始基线 schema。**新环境按编号顺序执行即可重建整个数据库。**
@@ -59,9 +63,10 @@ npm run test:db
 ```
 
 等价于：用 `supabase/tests/ci_bootstrap.sql` 创建角色/`auth.users`/`auth.uid()`/
-`supabase_realtime` publication → 依次执行 `migrations/0001`–`0018` →
+`supabase_realtime` publication → 依次执行 `migrations/0001`–`0024` →
 执行 `rls_test.sql`、`invite_rpc_test.sql`、`integrity_0012_test.sql`、
-`integrity_0014_test.sql`、`integrity_0015_test.sql`、`integrity_0016_test.sql`。
+`integrity_0014_test.sql`、`integrity_0015_test.sql`、`integrity_0016_test.sql`、
+`rollover_rpc_test.sql`、`security_hardening_test.sql`。
 
 也可以对真实 Supabase 项目手动跑（Management API）：
 
@@ -72,6 +77,8 @@ npm run test:db
 ./supabase/query.sh supabase/tests/integrity_0014_test.sql
 ./supabase/query.sh supabase/tests/integrity_0015_test.sql
 ./supabase/query.sh supabase/tests/integrity_0016_test.sql
+./supabase/query.sh supabase/tests/rollover_rpc_test.sql
+./supabase/query.sh supabase/tests/security_hardening_test.sql
 ```
 
 测试会创建临时用户/家庭并在结束时清理。**在正式库上运行前先确认没有冲突的

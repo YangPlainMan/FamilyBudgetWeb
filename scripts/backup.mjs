@@ -2,17 +2,26 @@
 // Full public-schema backup for FamilyBudget via the Supabase REST API.
 //
 // Usage:
-//   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... node scripts/backup.mjs [--out file.json]
-//   node scripts/backup.mjs --verify backups/familybudget-....json
+//   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... [BACKUP_PASSPHRASE=...] \
+//     node scripts/backup.mjs [--out file.json.enc]
+//   BACKUP_PASSPHRASE=... node scripts/backup.mjs --verify backups/familybudget-....json.enc
 //
-// Reads supabase/.env when env vars are missing. The service-role key is a
-// server secret: NEVER put it in client code or commit it. Auth users
+// When BACKUP_PASSPHRASE is set the backup JSON is encrypted with AES-256-GCM
+// (scrypt key derivation, random salt/IV, versioned envelope; see
+// backup-crypto.mjs). Without it the script writes a PLAINTEXT file and prints
+// a warning. Reads supabase/.env when env vars are missing. The service-role
+// key is a server secret: NEVER put it in client code or commit it. Auth users
 // (auth.users) are not exposed by PostgREST; see docs/BACKUP.md.
 
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  decryptBackup,
+  encryptBackup,
+  isEncryptedBackup
+} from './backup-crypto.mjs'
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(SCRIPT_DIR, '..')
@@ -36,8 +45,10 @@ const TABLES = [
   { name: 'transaction_tags', order: 'transaction_id,tag_id' },
   { name: 'recurring_rules', order: 'id' },
   { name: 'recurring_occurrences', order: 'id' },
-  { name: 'activities', order: 'id' },
-  { name: 'push_subscriptions', order: 'id' }
+  { name: 'activities', order: 'id' }
+  // push_subscriptions is intentionally excluded: it holds Web Push endpoint
+  // URLs and subscription secrets (p256dh/auth). Devices re-subscribe on their
+  // own; restoring stale push keys is not required.
 ]
 
 const args = process.argv.slice(2)
@@ -76,7 +87,20 @@ const countsOf = (tables) =>
   )
 
 const verify = (file) => {
-  const backup = JSON.parse(readFileSync(file, 'utf8'))
+  let parsed
+  try {
+    parsed = JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    throw new Error('备份文件不是有效的 JSON')
+  }
+  let backup = parsed
+  if (isEncryptedBackup(parsed)) {
+    const passphrase = process.env.BACKUP_PASSPHRASE || ''
+    if (!passphrase) {
+      throw new Error('备份已加密：请设置 BACKUP_PASSPHRASE 后再校验')
+    }
+    backup = decryptBackup(parsed, passphrase)
+  }
   if (backup.format !== 'familybudget-backup-v1') {
     throw new Error('不认识的备份格式')
   }
@@ -103,13 +127,13 @@ const verify = (file) => {
 }
 
 const main = async () => {
+  loadDotEnv(resolve(ROOT, 'supabase/.env'))
   const verifyIndex = args.indexOf('--verify')
   if (verifyIndex >= 0) {
     verify(args[verifyIndex + 1] ?? '')
     return
   }
 
-  loadDotEnv(resolve(ROOT, 'supabase/.env'))
   const url = (process.env.SUPABASE_URL || '').replace(/\/$/, '')
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
   if (!url || !key) {
@@ -157,11 +181,27 @@ const main = async () => {
     checksum: checksumTables(tables),
     tables
   }
-  const defaultName = `backups/familybudget-${createdAt.replace(/[:.]/g, '-')}.json`
+  const passphrase = process.env.BACKUP_PASSPHRASE || ''
+  const defaultName = `backups/familybudget-${createdAt.replace(/[:.]/g, '-')}.json${
+    passphrase ? '.enc' : ''
+  }`
   const out = resolve(ROOT, argValue('--out') ?? defaultName)
   mkdirSync(dirname(out), { recursive: true })
-  writeFileSync(out, JSON.stringify(backup))
-  console.log(`已写入 ${out}`)
+
+  if (passphrase) {
+    const envelope = encryptBackup(
+      Buffer.from(JSON.stringify(backup), 'utf8'),
+      passphrase
+    )
+    writeFileSync(out, JSON.stringify(envelope))
+    console.log(`已写入加密备份 ${out}（AES-256-GCM / scrypt）`)
+  } else {
+    console.warn(
+      '警告：未设置 BACKUP_PASSPHRASE，正在写入未加密的明文备份！请妥善保管该文件，或设置 BACKUP_PASSPHRASE 后重新备份。'
+    )
+    writeFileSync(out, JSON.stringify(backup))
+    console.log(`已写入明文备份 ${out}`)
+  }
   console.log(
     Object.entries(backup.counts)
       .map(([t, n]) => `${t}=${n}`)

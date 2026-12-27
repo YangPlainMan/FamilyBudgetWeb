@@ -2,6 +2,36 @@
 
 > 每次更新都记录：**问题 / 原因 / 处理 / 验证 / 提交**，方便在 GitHub 上直接看懂改动逻辑。
 
+## 2026-12-27 · v1.0.5 安全加固与稳定性修复
+
+### 问题
+
+代码审查发现 8 个问题：成员自插入可自封 owner/admin、管理员可篡改家庭
+`owner_id`、客户端可绕过 RPC 直写流水表、备份明文落盘且包含推送订阅密钥、
+CSV 导出公式注入、分类排序交换非原子、提醒脚本硬编码个人邮箱与 VAPID 公钥。
+
+### 处理
+
+- `0021_membership_insert_hardening.sql`：收紧 `household_members` 自插入策略；
+- `0022_household_owner_immutable.sql`：禁止修改 `households.owner_id`（触发器 + WITH CHECK）；
+- `0023_revoke_direct_transaction_writes.sql`：撤销 `authenticated` 对 `transactions` / `transaction_tags` 的直接写权限；
+- `0024_swap_category_order_rpc.sql`：新增 `swap_category_sort_order` 原子交换 RPC；
+- `scripts/backup-crypto.mjs`：备份 AES-256-GCM 加解密；
+- `scripts/backup.mjs` / `scripts/restore-backup.mjs`：支持加密备份，导出不再包含 `push_subscriptions`；
+- `scripts/send-budget-reminders.mjs`：强制从环境变量读取 `VAPID_SUBJECT` / `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`；
+- `src/lib/csv.ts`：CSV 用户文本字段防公式注入；
+- `src/lib/data.ts`：`swapCategoryOrder` 改为调用原子 RPC；
+- `supabase/tests/security_hardening_test.sql`：新增 0021–0024 回归测试；
+- 同步更新相关文档、CI 工作流与既有 SQL 测试。
+
+### 验证
+
+```text
+npm run check -> 33 files / 170 tests passed
+npm run build -> 成功
+PostgreSQL 16 -> 0001–0024 + 全部 SQL 测试通过
+```
+
 ## 2026-12-26 · v1.0.4 修复分类预算「本月可用」未扣除本月已花
 
 ### 问题

@@ -29,28 +29,25 @@ jobs:
             exit 1
           fi
 
-      - name: Export public schema
+      - name: Export public schema (encrypted in-script)
         env:
           SUPABASE_URL: https://sfmnltmrsqjkzjyanges.supabase.co
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: node scripts/backup.mjs --out backup.json
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: node scripts/backup.mjs --out backup.json.enc
 
       - name: Verify backup file
-        run: node scripts/backup.mjs --verify backup.json
-
-      - name: Encrypt (AES-256)
         env:
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
-        run: |
-          gpg --batch --yes --symmetric --cipher-algo AES256 \
-            --passphrase "$BACKUP_PASSPHRASE" \
-            --output "familybudget-backup-$(date -u +%Y%m%d).json.gpg" backup.json
-          rm -f backup.json
+        run: node scripts/backup.mjs --verify backup.json.enc
+
+      - name: Name encrypted backup
+        run: mv backup.json.enc "familybudget-backup-$(date -u +%Y%m%d).json.enc"
 
       - name: Upload encrypted backup artifact (90 days)
         uses: actions/upload-artifact@v4
         with:
           name: familybudget-backup-${{ github.run_number }}
-          path: familybudget-backup-*.json.gpg
+          path: familybudget-backup-*.json.enc
           retention-days: 90
           if-no-files-found: error

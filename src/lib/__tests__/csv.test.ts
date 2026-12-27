@@ -286,6 +286,66 @@ describe('CSV refund/transfer convention', () => {
     expect(expenseRow?.[5]).toBe('旅游')
   })
 
+  it('neutralizes spreadsheet formula prefixes in user text cells only', () => {
+    const dangerous = [
+      '=SUM(A1:A2)',
+      '+cmd|calc',
+      '-1+1',
+      '@SUM(1,2)',
+      '\tx',
+      '\rx'
+    ]
+    const csv = transactionsToExternalCsv(
+      dangerous.map((note, index) => ({
+        occurredAt: `2026-12-0${index + 1}T08:00:00Z`,
+        occurredOn: date(2026, 12, index + 1),
+        type: 'expense',
+        amountCents: 1234,
+        category: '=Danger',
+        note,
+        tags: ['@tag']
+      }))
+    )
+    const rows = parseCSV(csv)
+    expect(rows[0]).toEqual([
+      'Date',
+      'Income Or Expenditure',
+      'Amount',
+      'Type',
+      'Remarks',
+      'Tags'
+    ])
+    for (let index = 0; index < dangerous.length; index += 1) {
+      const row = rows[index + 1]
+      // Amount is app-generated numeric data: never prefixed.
+      expect(row[2]).toBe('12.34')
+      expect(row[3]).toBe("'=Danger")
+      expect(row[4]).toBe(`'${dangerous[index]}`)
+      expect(row[5]).toBe("'@tag")
+    }
+  })
+
+  it('keeps negative refund amounts untouched while escaping text', () => {
+    const csv = transactionsToExternalCsv([
+      {
+        occurredAt: '2026-12-03T08:00:00Z',
+        occurredOn: date(2026, 12, 3),
+        type: 'refund',
+        amountCents: 3000,
+        category: 'Dining',
+        note: '-30'
+      }
+    ])
+    const rows = parseCSV(csv)
+    expect(rows[1]).toEqual([
+      '2026-12-03',
+      'Expenditure',
+      '-30.00',
+      'Dining',
+      "'-30"
+    ])
+  })
+
   it('reads optional Tags from external CSV without corrupting untagged rows', async () => {
     const text =
       'Date,Income Or Expenditure,Amount,Type,Remarks,Tags\r\n' +
