@@ -714,7 +714,7 @@ test.describe('设置反馈与快捷新建标签', () => {
 })
 
 test.describe('账户安全', () => {
-  test('修改密码验证当前密码后发送确认邮件', async ({ page }) => {
+  test('修改密码验证当前密码后直接生效', async ({ page }) => {
     await signUp(page)
     await page.locator('button[aria-label="账户"]').click()
     const account = page.getByRole('dialog', { name: '账户' })
@@ -722,22 +722,60 @@ test.describe('账户安全', () => {
     const dialog = page.getByRole('dialog', { name: '修改密码' })
     await expect(dialog).toBeVisible()
     await expect(dialog.getByText(EMAIL)).toBeVisible()
-    await expect(dialog.getByLabel('新密码', { exact: true })).toHaveCount(0)
 
     const currentInput = dialog.getByLabel('当前密码')
     await expect(currentInput).toHaveAttribute('type', 'password')
-    await dialog.getByRole('button', { name: '显示明文' }).click()
+    await dialog.getByRole('button', { name: '显示明文' }).first().click()
     await expect(currentInput).toHaveAttribute('type', 'text')
-    await dialog.getByRole('button', { name: '隐藏明文' }).click()
+    await dialog.getByRole('button', { name: '隐藏明文' }).first().click()
     await expect(currentInput).toHaveAttribute('type', 'password')
+
+    const newInput = dialog.getByLabel('新密码', { exact: true })
+    const confirmInput = dialog.getByLabel('确认新密码', { exact: true })
+    const submit = dialog.getByRole('button', { name: '确认修改' })
+
     await currentInput.fill('wrong-password')
-    await dialog.getByRole('button', { name: '发送确认邮件' }).click()
+    await newInput.fill('new-password-123')
+    await confirmInput.fill('new-password-123')
+    await submit.click()
     await expect(dialog.getByText('当前密码不正确，请重新输入')).toBeVisible()
 
-    await dialog.getByLabel('当前密码').fill(PASSWORD)
-    await dialog.getByRole('button', { name: '发送确认邮件' }).click()
-    await expect(dialog.getByText(/确认邮件已发送到/)).toBeVisible()
-    await expect(dialog.getByText(/设置新密码/).first()).toBeVisible()
+    await currentInput.fill(PASSWORD)
+    await newInput.fill('short')
+    await confirmInput.fill('short')
+    await submit.click()
+    await expect(dialog.getByText('新密码至少 8 位')).toBeVisible()
+
+    await newInput.fill(PASSWORD)
+    await confirmInput.fill(PASSWORD)
+    await submit.click()
+    await expect(dialog.getByText('新密码不能与当前密码相同')).toBeVisible()
+
+    await newInput.fill('new-password-123')
+    await confirmInput.fill('new-password-other')
+    await submit.click()
+    await expect(dialog.getByText('两次输入的新密码不一致')).toBeVisible()
+
+    await confirmInput.fill('new-password-123')
+    await submit.click()
+    await expect(
+      dialog.getByText(/密码已修改，下次登录请使用新密码/)
+    ).toBeVisible()
+
+    // 新密码立即生效：退出后可用新密码重新登录
+    await dialog.getByRole('button', { name: '关闭' }).click()
+    const accountAgain = page.getByRole('dialog', { name: '账户' })
+    if (!(await accountAgain.isVisible().catch(() => false))) {
+      await page.locator('button[aria-label="账户"]').click()
+    }
+    await page.getByRole('button', { name: '退出登录' }).click()
+    await page.getByLabel('邮箱').fill(EMAIL)
+    await page.getByLabel('密码', { exact: true }).fill('new-password-123')
+    await page
+      .locator('form')
+      .getByRole('button', { name: '登录', exact: true })
+      .click()
+    await expect(page.locator('button[aria-label="记一笔"]')).toBeVisible()
   })
 
   test('修改登录邮箱会校验并发送确认邮件提示', async ({ page }) => {

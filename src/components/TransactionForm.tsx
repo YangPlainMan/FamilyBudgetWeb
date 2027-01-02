@@ -80,6 +80,11 @@ export default function TransactionForm({
   const dialogRef = useDialogA11y(() => {
     if (!busy) onClose()
   })
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const amountRef = useRef<HTMLInputElement>(null)
+  const scrollSelectedRef = useRef<(behavior?: ScrollBehavior) => void>(
+    () => {}
+  )
   // iOS Safari/PWA: when the soft keyboard opens, visualViewport shrinks while
   // the layout viewport (and a fixed 100dvh modal) stays full-height. Safari
   // pans the visual viewport to reveal the amount input, pushing the sticky
@@ -94,6 +99,11 @@ export default function TransactionForm({
       el.style.height = `${height}px`
       el.style.top = `${Math.max(0, vv.offsetTop)}px`
       el.style.bottom = 'auto'
+      // Keyboard shrank the scroll area: bring the selected category back
+      // into view while the amount input is focused.
+      if (document.activeElement === amountRef.current) {
+        requestAnimationFrame(() => scrollSelectedRef.current('auto'))
+      }
     }
     const reset = () => {
       el.style.height = ''
@@ -133,6 +143,51 @@ export default function TransactionForm({
   // Session-only expand state for collapsed-by-default groups (其他生活).
   // Nothing is persisted; closing the form restores the default.
   const [expandedGroups, setExpandedGroups] = useState<string[]>([])
+
+  // Scroll the category list so the selected tile is visible (centred when
+  // out of view). Uses scrollTop on our own scroller instead of
+  // scrollIntoView, which could also pan iOS' visual viewport.
+  const scrollSelectedIntoView = (behavior: ScrollBehavior = 'smooth') => {
+    const scroller = scrollerRef.current
+    if (!scroller || !categoryId) return
+    const tiles = Array.from(
+      scroller.querySelectorAll<HTMLElement>('.category-tile')
+    ).filter((el) => el.dataset.categoryId === categoryId)
+    // Prefer the tile in the main groups list (last match) over 常用.
+    const tile = tiles[tiles.length - 1]
+    if (!tile) return
+    const box = scroller.getBoundingClientRect()
+    const rect = tile.getBoundingClientRect()
+    const margin = 12
+    if (rect.top >= box.top + margin && rect.bottom <= box.bottom - margin) {
+      return
+    }
+    const top =
+      scroller.scrollTop +
+      (rect.top - box.top) -
+      (scroller.clientHeight - rect.height) / 2
+    scroller.scrollTo({ top: Math.max(0, top), behavior })
+  }
+  scrollSelectedRef.current = scrollSelectedIntoView
+
+  useEffect(() => {
+    const row = categoryId ? tree.byId.get(categoryId) : null
+    const parent = row?.parent_id ? tree.byId.get(row.parent_id) : null
+    if (
+      parent &&
+      isDefaultCollapsedCategory(parent) &&
+      !expandedGroups.includes(parent.id)
+    ) {
+      setExpandedGroups((prev) =>
+        prev.includes(parent.id) ? prev : [...prev, parent.id]
+      )
+    }
+    const raf = requestAnimationFrame(() => {
+      scrollSelectedIntoView('smooth')
+      requestAnimationFrame(() => scrollSelectedIntoView('auto'))
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [categoryId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const kind = kindForType(type)
   const leaves = useMemo(() => selectableLeaves(tree, kind), [tree, kind])
@@ -346,7 +401,7 @@ export default function TransactionForm({
       </div>
 
       <div className="modal-body edit-body">
-        <div className="edit-scroll">
+        <div className="edit-scroll" ref={scrollerRef}>
           <div className="segmented">
             {transactionTypeOptions.map((option) => (
               <button
@@ -358,15 +413,6 @@ export default function TransactionForm({
               </button>
             ))}
           </div>
-
-          {current ? (
-            <p className="picker-selected">
-              已选：{categoryPath(tree, current)}
-              {currentIsLegacy ? '（历史分类）' : ''}
-            </p>
-          ) : (
-            <p className="picker-selected muted">请选择分类</p>
-          )}
 
           {type !== 'income' && (
             <section className="picker-section tag-picker-section">
@@ -524,13 +570,28 @@ export default function TransactionForm({
         </div>
 
         <div className="edit-sheet">
+          {current ? (
+            <p
+              className="picker-selected sheet-selected"
+              title={categoryPath(tree, current)}
+            >
+              已选：{categoryPath(tree, current)}
+              {currentIsLegacy ? '（历史分类）' : ''}
+            </p>
+          ) : (
+            <p className="picker-selected sheet-selected muted">请选择分类</p>
+          )}
           <div className="amount-field edit-amount">
             <span className="currency">¥</span>
             <input
+              ref={amountRef}
               inputMode="decimal"
               maxLength={12}
               value={amount}
               onChange={(event) => setAmount(event.target.value)}
+              onFocus={() => {
+                window.setTimeout(() => scrollSelectedRef.current('auto'), 280)
+              }}
               placeholder="金额"
             />
           </div>
@@ -630,6 +691,7 @@ function CategoryTile({
   return (
     <div
       className={`category-tile ${selected ? 'selected' : ''}`}
+      data-category-id={row.id}
       role="button"
       tabIndex={0}
       aria-pressed={selected}

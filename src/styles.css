@@ -1263,6 +1263,18 @@ button.transaction-row.editable:active {
   max-width: 100%;
 }
 
+.edit-sheet .picker-selected {
+  margin: 0;
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.edit-sheet .picker-selected.muted {
+  color: var(--faint);
+}
+
 .edit-sheet .amount-field {
   padding: 8px 14px;
 }
