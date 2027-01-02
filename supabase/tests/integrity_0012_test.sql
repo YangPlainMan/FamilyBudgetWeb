@@ -15,6 +15,8 @@
 delete from public.transactions where household_id = 'c3333333-3333-4333-8333-333333333333';
 delete from public.budget_plans where household_id = 'c3333333-3333-4333-8333-333333333333';
 delete from public.budget_periods where household_id = 'c3333333-3333-4333-8333-333333333333';
+delete from public.categories where household_id = 'c3333333-3333-4333-8333-333333333333' and parent_id is not null;
+delete from public.categories where household_id = 'c3333333-3333-4333-8333-333333333333';
 delete from public.households where id = 'c3333333-3333-4333-8333-333333333333';
 delete from auth.users where id in (
   'a1111111-1111-4111-8111-111111111111',
@@ -36,7 +38,12 @@ values ('c3333333-3333-4333-8333-333333333333', 'Integrity Test',
         'a1111111-1111-4111-8111-111111111111');
 
 insert into public.categories (id, household_id, name, kind, display_name, icon, color, sort_order)
+values ('d4444444-4444-4444-8444-444444444440', 'c3333333-3333-4333-8333-333333333333',
+        '测试分类组', 'expense', '测试分类组', '📦', '#DDDDDD', 0);
+
+insert into public.categories (id, household_id, parent_id, name, kind, display_name, icon, color, sort_order)
 values ('d4444444-4444-4444-8444-444444444444', 'c3333333-3333-4333-8333-333333333333',
+        'd4444444-4444-4444-8444-444444444440',
         '测试分类', 'expense', '测试分类', '📦', '#DDDDDD', 0);
 
 insert into public.tags (id, household_id, name, emoji, color, created_by)
@@ -199,6 +206,8 @@ select set_config('request.jwt.claims', '', false);
 delete from public.transactions where household_id = 'c3333333-3333-4333-8333-333333333333';
 delete from public.budget_plans where household_id = 'c3333333-3333-4333-8333-333333333333';
 delete from public.budget_periods where household_id = 'c3333333-3333-4333-8333-333333333333';
+delete from public.categories where household_id = 'c3333333-3333-4333-8333-333333333333' and parent_id is not null;
+delete from public.categories where household_id = 'c3333333-3333-4333-8333-333333333333';
 delete from public.households where id = 'c3333333-3333-4333-8333-333333333333';
 delete from auth.users where id in (
   'a1111111-1111-4111-8111-111111111111',

@@ -94,6 +94,22 @@ export const weekdayLabel = (date: LocalDate) => {
 export const isoDateTime = (date: Date) =>
   date.toISOString().replace(/\.\d{3}Z$/, 'Z')
 
+/**
+ * Canonical occurred_at timestamp for a transaction date. Non-today entries
+ * use 12:00 UTC (same convention as SQL materialize_recurring_occurrence in
+ * 0014), so every device/timezone stores the same instant for a given date;
+ * today's entries keep the actual current instant. Calendar grouping always
+ * uses the separate occurred_on date column.
+ */
+export const occurredAtForDate = (
+  occurredOn: LocalDate,
+  today: LocalDate = todayLocal(),
+  now: Date = new Date()
+): string =>
+  sameDate(occurredOn, today)
+    ? isoDateTime(now)
+    : `${isoDate(occurredOn)}T12:00:00Z`
+
 export const money = (cents: number) => {
   const value = Math.abs(cents) / 100
   return value.toFixed(2)

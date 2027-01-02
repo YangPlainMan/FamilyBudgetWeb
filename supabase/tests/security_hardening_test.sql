@@ -19,6 +19,10 @@ delete from public.transactions where household_id in (
 delete from public.categories where household_id in (
   'd8888888-0000-4000-8000-000000000001',
   'd8888888-0000-4000-8000-000000000002'
+) and parent_id is not null;
+delete from public.categories where household_id in (
+  'd8888888-0000-4000-8000-000000000001',
+  'd8888888-0000-4000-8000-000000000002'
 );
 delete from public.households where id in (
   'd8888888-0000-4000-8000-000000000001',
@@ -48,9 +52,17 @@ values ('d8888888-0000-4000-8000-000000000001', 'Hardening Main',
 insert into public.categories
   (id, household_id, name, kind, display_name, icon, color, sort_order)
 values
+  ('e8888888-0000-4000-8000-000000000009', 'd8888888-0000-4000-8000-000000000001',
+   'hardening-cat-parent', 'expense', '分类组', '📦', '#DDDDDD', 0);
+
+insert into public.categories
+  (id, household_id, parent_id, name, kind, display_name, icon, color, sort_order)
+values
   ('e8888888-0000-4000-8000-000000000001', 'd8888888-0000-4000-8000-000000000001',
+   'e8888888-0000-4000-8000-000000000009',
    'hardening-cat-1', 'expense', '分类一', '📦', '#DDDDDD', 0),
   ('e8888888-0000-4000-8000-000000000002', 'd8888888-0000-4000-8000-000000000001',
+   'e8888888-0000-4000-8000-000000000009',
    'hardening-cat-2', 'expense', '分类二', '📦', '#DDDDDD', 1);
 
 insert into public.tags (id, household_id, name, emoji, color)
@@ -282,7 +294,14 @@ values ('d8888888-0000-4000-8000-000000000002', 'Hardening Outsider',
 insert into public.categories
   (id, household_id, name, kind, display_name, icon, color, sort_order)
 values
+  ('e8888888-0000-4000-8000-000000000008', 'd8888888-0000-4000-8000-000000000002',
+   'hardening-cat-outsider-parent', 'expense', '外部家庭分类组', '📦', '#DDDDDD', 0);
+
+insert into public.categories
+  (id, household_id, parent_id, name, kind, display_name, icon, color, sort_order)
+values
   ('e8888888-0000-4000-8000-000000000003', 'd8888888-0000-4000-8000-000000000002',
+   'e8888888-0000-4000-8000-000000000008',
    'hardening-cat-outsider', 'expense', '外部家庭分类', '📦', '#DDDDDD', 0);
 
 do $$
@@ -349,6 +368,10 @@ delete from public.transactions where household_id in (
   'd8888888-0000-4000-8000-000000000001',
   'd8888888-0000-4000-8000-000000000002'
 );
+delete from public.categories where household_id in (
+  'd8888888-0000-4000-8000-000000000001',
+  'd8888888-0000-4000-8000-000000000002'
+) and parent_id is not null;
 delete from public.categories where household_id in (
   'd8888888-0000-4000-8000-000000000001',
   'd8888888-0000-4000-8000-000000000002'

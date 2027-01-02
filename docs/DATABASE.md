@@ -37,6 +37,10 @@
 0022_household_owner_immutable.sql      # households.owner_id 不可变更（BEFORE UPDATE 触发器 + WITH CHECK）
 0023_revoke_direct_transaction_writes.sql # 撤销 authenticated 对 transactions / transaction_tags 的直接写权限
 0024_swap_category_order_rpc.sql        # 分类排序交换 RPC（swap_category_sort_order，单事务原子交换）
+0025_save_budget_atomic.sql             # 预算保存原子 RPC（save_budget_atomic：settings + instances + plans 单事务）
+0026_transaction_category_validation.sql # 流水 RPC 分类校验（收支类型/二级叶子/未归档）
+0027_budget_category_guard.sql          # budget_plans / budget_instances 分类归属与支出叶子触发器
+0028_recurring_category_validation.sql   # 周期记账生成流水走 0026 分类校验（归档/父分类拒绝生成）
 ```
 
 **新环境按编号顺序执行即可重建整个数据库。**
@@ -50,7 +54,9 @@
 - `0015`：前端 v3 分类模板；
 - `0016`：活动预算表与 `get_activity_summaries`；
 - `0017` / `0018`：历史分类映射（只改有把握的流水，不改变有效流水金额合计）；
-- `0020`（建议先执行）：分类结转改由 `get_category_rollovers` 计算，前端仅拉取当月流水；未执行时前端自动回退到本地结转计算，功能不受影响。
+- `0020`（建议先执行）：分类结转改由 `get_category_rollovers` 计算，前端仅拉取当月流水；未执行时前端自动回退到本地结转计算，功能不受影响；
+- `0025`：新前端保存预算改为调用 `save_budget_atomic`，须先执行；
+- `0026` / `0027`：服务端流水分类校验与预算分类触发器，建议先于新前端执行（旧客户端直写也会受约束）。
 
 旧前端在完成迁移后仍可工作；新前端在未迁移时分类/标签/活动查询会失败（刻意的部署闸门）。
 
@@ -280,7 +286,8 @@ where bp.household_id = '<HOUSEHOLD_ID>';
 - `0023` 起撤销 `authenticated` 对 `transactions` / `transaction_tags` 的直接
   INSERT/UPDATE/DELETE 权限（保留 SELECT 与 RPC / `service_role`），客户端只能经
   RPC 写入，避免绕过服务端校验；`categories` / `budget_plans` / `budget_instances`
-  仍保留管理员直接写路径（前端保存预算/分类仍需直接写表）。
+  仍保留管理员直接写路径（分类管理、导入仍直接写表），其中预算两表由 0027 触发器
+  校验分类归属与支出叶子，预算保存由 0025 RPC 单事务完成。
 - 流水 + 标签关联在同一事务内完成；
 - 导入的流水/标签/预算在单事务内完成；
 - 更新带乐观锁 `version`（SQLSTATE `40001`），并发修改会提示刷新，
@@ -290,10 +297,45 @@ where bp.household_id = '<HOUSEHOLD_ID>';
   - 金额 0.01–9,999,999.99；
   - 备注 ≤ 2000 字；
   - 标签 ≤ 5 个且必须同家庭、未归档；
-  - 分类存在且属于当前家庭；
+  - 分类存在且属于当前家庭；0026 起还要求分类 kind 与流水类型一致
+    （支出/退款/转账 → 支出分类，收入 → 收入分类）、必须是二级叶子且未归档；
   - 类型合法（expense / income / refund / transfer）；
   - 导入流水/预算格式与家庭一致性；
 - RLS/RPC 通过 `42501` 等错误码返回权限/校验失败，前端 `userError` 映射为中文。
+
+### 预算保存原子性（0025 migration）
+
+- `save_budget_atomic(p_household_id, p_cycle_start_day, p_annual_start_month,
+  p_annual_start_day, p_anchor, p_monthly_total_cents, p_annual_total_cents,
+  p_categories, p_rollover_enabled)`：
+  - 仅家庭所有者/管理员可调用（`is_household_admin`，否则 `42501`）；
+  - 锁定 `households` 行，串行化同一家庭的并发保存，避免重复 active 计划/23505；
+  - 单事务内更新周期设置、确保月度/年度 `budget_periods`、替换
+    `budget_instances` 与 `budget_plans`；
+  - 周期与计划 `effective_from` 全部由 `p_anchor` + 本次设置经 0020 周期函数计算，
+    与前端 `monthlyPeriod` / `annualPeriod` 使用同一锚点（修复以前
+    `insertPlanRows` 内部重算 `todayLocal()` 导致周期不一致的问题）；
+  - 校验周期参数、金额 0–9,999,999.99、分类属于同家庭且为支出二级叶子、无重复分类、
+    分类合计不超过月度总预算；
+  - 复刻只读语义：归档/`__system.legacy.*` 叶子的既有计划和实例保持不变，只替换
+    总预算与可编辑叶子的计划/实例。
+- 前端 `saveBudget` 仅做快速校验后调用该 RPC，不再顺序直写多张表。
+
+### 流水分类服务端校验（0026 migration）
+
+- `_assert_valid_transaction_fields` 保持签名不变，补充：分类 kind 与流水类型一致；
+  必须 `parent_id is not null` 且父级同家庭/同 kind/最多两级；`archived_at is null`。
+- 生效范围：`create_transaction_with_tags`、`update_transaction_with_tags`、
+  `import_transactions_atomic`；历史分类（legacy）叶子仍可编辑，归档/父分类历史
+  流水保留但不能经 RPC 新增或改挂。
+
+### 预算分类直写保护（0027 migration）
+
+- `budget_plans` 与 `budget_instances` 增加 BEFORE INSERT/UPDATE 触发器：
+  `monthly_category` 行的分类必须属于同一 household（实例以所属
+  `budget_periods.household_id` 为准）、kind = expense、为二级叶子且父级结构合法；
+  `budget_plans.household_id` 更新被拒绝；归档/历史叶子允许保留与更新。
+- 校验口径与前端 `validateBudgetCategory` / `categories_tree_guard` 一致。
 
 ---
 
@@ -313,7 +355,10 @@ where bp.household_id = '<HOUSEHOLD_ID>';
   保证同一规则同一日期只生成/跳过一次；
 - 首页待确认周期通过 `pending_recurring_occurrences` / 客户端逻辑计算；
 - 自动生成调用 `materialize_recurring_occurrence` RPC；跳过调用跳过 RPC；
-- 月份/年份规则月底自动顺延到当月最后一天。
+- 月份/年份规则月底自动顺延到当月最后一天；
+- 生成流水的 `occurred_at` 固定为发生日 `12:00:00Z`（UTC 正午）；手工记账非当天
+  日期通过前端 `occurredAtForDate` 使用同样的 UTC 正午，当天记录保留实际时刻；
+  日期分组与日历语义始终使用 `occurred_on` 字段。
 
 ### Web Push 预算提醒
 
@@ -383,7 +428,7 @@ where bp.household_id = '<HOUSEHOLD_ID>';
 
 ### SQL 集成测试
 
-本地/CI 用临时 PostgreSQL 16 从零执行 `0001`–`0024` 迁移 + SQL 测试，
+本地/CI 用临时 PostgreSQL 16 从零执行 `0001`–`0027` 迁移 + SQL 测试，
 详见 [TESTING.md](TESTING.md) 与 [../supabase/README.md](../supabase/README.md)。
 
 测试文件：
@@ -394,6 +439,12 @@ where bp.household_id = '<HOUSEHOLD_ID>';
 - `supabase/tests/integrity_0014_test.sql`
 - `supabase/tests/integrity_0015_test.sql`
 - `supabase/tests/integrity_0016_test.sql`
+- `supabase/tests/rollover_rpc_test.sql`
+- `supabase/tests/security_hardening_test.sql`
+- `supabase/tests/integrity_0025_test.sql`
+- `supabase/tests/integrity_0026_test.sql`
+- `supabase/tests/integrity_0027_test.sql`
+- `supabase/tests/integrity_0028_test.sql`
 
 测试会创建临时用户/家庭并清理；在正式库运行前确认固定测试 UUID 不冲突。
 

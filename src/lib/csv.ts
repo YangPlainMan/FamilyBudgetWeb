@@ -1,5 +1,11 @@
 import type { ArchiveJson } from './data'
-import { isValidLocalDate, isoDate, isoDateTime, type LocalDate } from './date'
+import {
+  isValidLocalDate,
+  isoDate,
+  isoDateTime,
+  MAX_AMOUNT_CENTS,
+  type LocalDate
+} from './date'
 import { parseTagNameList, serializeTagNameList } from './tags'
 
 type Row = string[]
@@ -248,12 +254,42 @@ const importOccurredAt = (datePart: string, rest: string): string | null => {
   return isoDateTime(safe)
 }
 
-/** Signed cents, so negative expenditure can round-trip as a refund. */
-const signedAmountCents = (value: string) => {
+/**
+ * Parses a yuan amount into signed integer cents with pure string math (no
+ * floating-point rounding). Accepts an optional +/- sign, thousands commas,
+ * whitespace and ¥/￥ symbols, and at most 2 decimal places. Returns null when
+ * malformed or above MAX_AMOUNT_CENTS so the caller can skip just that row.
+ */
+const signedAmountCents = (value: string): number | null => {
   const cleaned = value.replace(/[,\s¥￥]/g, '')
-  const number = Number(cleaned)
-  if (!Number.isFinite(number)) return null
-  return Math.round(number * 100)
+  const match = /^([+-]?)(\d+)(?:\.(\d{1,2}))?$/.exec(cleaned)
+  if (!match) return null
+  const whole = match[2].replace(/^0+(?=\d)/, '')
+  if (whole.length > 7) return null
+  const fraction = (match[3] ?? '').padEnd(2, '0')
+  const cents = Number(whole) * 100 + Number(fraction)
+  if (!Number.isSafeInteger(cents) || cents > MAX_AMOUNT_CENTS) return null
+  return match[1] === '-' ? -cents : cents
+}
+
+/**
+ * Parses an integer amount_cents cell (transactions/plans/budgets CSV) without
+ * Number() rounding. Rejects signs, decimals and out-of-range values.
+ */
+const integerAmountCents = (value: string, minimum: number): number | null => {
+  const cleaned = value.replace(/[,\s¥￥]/g, '')
+  if (!/^\d+$/.test(cleaned)) return null
+  const whole = cleaned.replace(/^0+(?=\d)/, '')
+  if (whole.length > 9) return null
+  const cents = Number(whole)
+  if (
+    !Number.isSafeInteger(cents) ||
+    cents < minimum ||
+    cents > MAX_AMOUNT_CENTS
+  ) {
+    return null
+  }
+  return cents
 }
 
 const sha256Hex = async (text: string): Promise<string> => {
@@ -313,7 +349,9 @@ const parseExternalCSV = async (text: string): Promise<ArchiveJson> => {
     if (!dateText || normalize(dateText) === 'total') continue
     const flow = normalize(cell(row, flowIndex))
     const signedCents = signedAmountCents(cell(row, amountIndex))
-    if (signedCents === null) continue
+    // Invalid/overflow/zero amounts skip only this row (same policy as bad
+    // dates); the file aborts only when no importable row remains.
+    if (signedCents === null || signedCents === 0) continue
 
     const parsedDate = parseImportDateParts(dateText)
     if (!parsedDate) continue
@@ -388,8 +426,8 @@ const parseOwnTransactions = (rows: Row[]): ArchiveJson => {
     if (!id || !occurredOnText) continue
     const occurredOn = dateObject(occurredOnText)
     if (!occurredOn) continue
-    const amount = Number(cell(row, amountIndex))
-    if (!Number.isFinite(amount)) continue
+    const amount = integerAmountCents(cell(row, amountIndex), 1)
+    if (amount === null) continue
     const occurredAt =
       cell(row, occurredAtIndex) || `${occurredOnText}T00:00:00Z`
     const tagNames = parseTagNameList(cell(row, tagsIndex))
@@ -398,7 +436,7 @@ const parseOwnTransactions = (rows: Row[]): ArchiveJson => {
       occurredAt,
       occurredOn,
       type: cell(row, typeIndex),
-      amountCents: Math.round(amount),
+      amountCents: amount,
       category: cell(row, categoryIndex) || 'Others',
       note: cell(row, noteIndex),
       account: cell(row, accountIndex) || 'Default',
@@ -434,8 +472,8 @@ const parseOwnPlans = (rows: Row[]): ArchiveJson => {
     const id = cell(row, ids)
     const scope = cell(row, scopes)
     const effectiveFrom = cell(row, effective)
-    const amount = Number(cell(row, amounts))
-    if (!id || !scope || !effectiveFrom || !Number.isFinite(amount)) continue
+    const amount = integerAmountCents(cell(row, amounts), 0)
+    if (!id || !scope || !effectiveFrom || amount === null) continue
     const effectiveFromDate = dateObject(effectiveFrom)
     if (!effectiveFromDate) continue
     const category = cell(row, categories)
@@ -443,7 +481,7 @@ const parseOwnPlans = (rows: Row[]): ArchiveJson => {
       id,
       scope,
       ...(category ? { category } : {}),
-      amountCents: Math.round(amount),
+      amountCents: amount,
       effectiveFrom: effectiveFromDate,
       active: ['1', 'true', 'yes', 'y'].includes(normalize(cell(row, actives)))
     })
@@ -478,9 +516,9 @@ const parseOwnBudgets = (rows: Row[]): ArchiveJson => {
     const endText = cell(row, ends)
     const budgetID = cell(row, budgetIds)
     const scope = cell(row, scopes)
-    const amount = Number(cell(row, amounts))
+    const amount = integerAmountCents(cell(row, amounts), 0)
     if (!kind || !startText || !endText || !budgetID || !scope) continue
-    if (!Number.isFinite(amount)) continue
+    if (amount === null) continue
 
     const start = dateObject(startText)
     const end = dateObject(endText)
@@ -500,7 +538,7 @@ const parseOwnBudgets = (rows: Row[]): ArchiveJson => {
       scope,
       period,
       ...(category ? { category } : {}),
-      amountCents: Math.round(amount),
+      amountCents: amount,
       ...(sourcePlan ? { sourcePlanID: sourcePlan } : {})
     })
     periods.set(key, snapshot)

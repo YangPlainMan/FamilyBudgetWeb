@@ -50,7 +50,7 @@ node scripts/backup.mjs --verify backups/familybudget-....json
    ```bash
    BACKUP_PASSPHRASE='你的口令' node scripts/backup.mjs --verify backups/familybudget-YYYYMMDD.json.enc
    ```
-2. 准备目标 Supabase 项目（按顺序执行 `supabase/migrations/0001`–`0024`；详见 [DATABASE.md](DATABASE.md)）。如需要邮件功能，再执行 `./supabase/apply-email-templates.sh` 配置认证邮件模板。
+2. 准备目标 Supabase 项目（按顺序执行 `supabase/migrations/0001`–`0027`；详见 [DATABASE.md](DATABASE.md)）。如需要邮件功能，再执行 `./supabase/apply-email-templates.sh` 配置认证邮件模板。
 3. 在目标项目的 Auth 中重建对应用户（`auth.users` 不通过 REST 导出）。
    若只需恢复家庭账本到已有项目，跳过重建用户，确认 `profiles` 引用的
    `user_id` 在目标库存在。

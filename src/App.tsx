@@ -25,6 +25,7 @@ import {
   daysInMonth,
   isoDate,
   isoDateTime,
+  occurredAtForDate,
   makeDate,
   monthTitle,
   parseLocalDate,
@@ -1469,9 +1470,7 @@ export default function App() {
   const handleAdd = async (input: TransactionInput) => {
     if (!household || !session?.user) throw new Error('请先登录')
     const today = todayLocal()
-    const occurredAt = sameDate(input.occurredOn, today)
-      ? isoDateTime(new Date())
-      : isoDateTime(new Date(`${isoDate(input.occurredOn)}T12:00:00`))
+    const occurredAt = occurredAtForDate(input.occurredOn, today)
     const clientId = newClientId()
 
     if (online) {
@@ -1537,9 +1536,7 @@ export default function App() {
 
     const occurredAt = sameDate(current.occurredOn, input.occurredOn)
       ? current.occurredAt
-      : sameDate(input.occurredOn, todayLocal())
-        ? isoDateTime(new Date())
-        : isoDateTime(new Date(`${isoDate(input.occurredOn)}T12:00:00`))
+      : occurredAtForDate(input.occurredOn, todayLocal())
 
     if (online) {
       try {
@@ -1661,11 +1658,18 @@ export default function App() {
         }
       }
     }
-    const ops = enqueueOutbox(session.user.id, {
-      householdId: household.id,
-      kind: 'restore',
-      transactionId: target.id
-    })
+    let ops: OutboxOp[]
+    try {
+      ops = enqueueOutbox(session.user.id, {
+        householdId: household.id,
+        kind: 'restore',
+        transactionId: target.id
+      })
+    } catch (err) {
+      setUndoDelete(target)
+      setError(userError(err))
+      return
+    }
     setOutbox(ops)
     if (
       target.transaction &&

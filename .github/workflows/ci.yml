@@ -61,7 +61,11 @@ jobs:
             supabase/tests/integrity_0015_test.sql \
             supabase/tests/integrity_0016_test.sql \
             supabase/tests/rollover_rpc_test.sql \
-            supabase/tests/security_hardening_test.sql; do
+            supabase/tests/security_hardening_test.sql \
+            supabase/tests/integrity_0025_test.sql \
+            supabase/tests/integrity_0026_test.sql \
+            supabase/tests/integrity_0027_test.sql \
+            supabase/tests/integrity_0028_test.sql; do
             echo "Running $t"
             run_sql < "$t"
           done

@@ -74,7 +74,7 @@ FamilyBudgetWeb/
 │   └── styles.css
 ├── e2e/app.spec.ts             # Playwright E2E
 ├── supabase/
-│   ├── migrations/             # 0001–0024 SQL 迁移
+│   ├── migrations/             # 0001–0028 SQL 迁移
 │   ├── tests/                  # PostgreSQL SQL 集成测试
 │   ├── email-templates/        # 认证邮件中文 HTML 模板
 │   ├── deploy.sh / query.sh    # Management API 执行 SQL
@@ -108,7 +108,7 @@ npm run lint           # ESLint
 npm run format:check   # Prettier 检查
 npm test               # 单元测试
 npm run test:e2e       # Playwright E2E（本地用系统 Chrome：PLAYWRIGHT_CHANNEL=chrome）
-npm run test:db        # PostgreSQL 16 SQL 集成测试（需要 Docker，见 TESTING.md）
+npm run test:db        # PostgreSQL 16 SQL 集成测试（本机 initdb 或 Docker，见 TESTING.md）
 BASE_PATH=/FamilyBudgetWeb/ npm run build   # 生产构建（含 dist/404.html）
 ```
 
@@ -243,7 +243,9 @@ GitHub Actions 会自动构建并发布；手机上刷新页面即可，添加�
 - `0015`：分类 v3 模板；
 - `0016`：活动预算表/RPC；
 - `0017` / `0018`：历史旧分类流水映射；
-- `0019`：家庭级分类预算结转开关（先于前端结转开关上线）。
+- `0019`：家庭级分类预算结转开关（先于前端结转开关上线）；
+- `0025`：预算保存原子 RPC `save_budget_atomic`（先于新前端保存预算）；
+- `0026` / `0027`：流水 RPC 分类校验与预算分类归属触发器（建议先于新前端执行）。
 
 详细迁移清单、前置检查与指纹核对 SQL 见 [DATABASE.md](DATABASE.md) 和 [../supabase/README.md](../supabase/README.md)。
 
@@ -262,8 +264,8 @@ GitHub Actions 会自动构建并发布；手机上刷新页面即可，添加�
 
 ### 版本号管理
 
-- 当前正式版本：`1.0.2`（`package.json`）；
-- 账户页底部显示 `版本 1.0.2`；以后发布只需递增 `package.json` 版本号：
+- 当前正式版本：`1.0.6`（`package.json`）；
+- 账户页底部显示 `版本 1.0.6`；以后发布只需递增 `package.json` 版本号：
   - 修复类：`1.0.3`
   - 功能类：`1.1.0`
   - 不兼容大版本：`2.0.0`
@@ -293,6 +295,7 @@ GitHub Actions 会自动构建并发布；手机上刷新页面即可，添加�
 - 首页、统计、明细、分类明细、每天合计使用同一份聚合逻辑（`src/lib/aggregate.ts`）；
 - 预算周期由 `monthlyPeriod` / `annualPeriod` 计算，支持自定义月度起始日和年度起始月/日；
 - 分类预算支持年度结转（`computeRollovers`），按二级分类（canonical category）计算；
+- 保存预算调用 0025 `save_budget_atomic` 单事务 RPC，周期与计划生效日均基于同一 anchor 计算；
 - 首页只加载月度快照（`includeAnnual: false`），预算设置页加载年度快照。
 
 ### 7.2 时间范围与缓存
@@ -311,6 +314,8 @@ GitHub Actions 会自动构建并发布；手机上刷新页面即可，添加�
 ### 7.3 离线 outbox
 
 - 断网或网络失败时新增/修改/删除/恢复流水写入 `localStorage` 队列（按用户隔离）；
+- `writeOutbox` 写入失败（配额满/隐私模式）时 `enqueueOutbox` 抛出「离线记录保存失败」，
+  调用方不会提交乐观状态或提示已离线保存；
 - 新增使用客户端 UUID + `create_transaction_with_tags(..., p_id)` 幂等；
 - 修改使用乐观锁 `version`；
 - 联网后自动按顺序重放；若其他设备已修改则进入 conflict 状态，

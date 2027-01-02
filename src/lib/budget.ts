@@ -12,6 +12,17 @@ import type { TagRow } from './tags'
 export type BudgetPeriodKind = 'monthly' | 'annual'
 export type BudgetScope = 'monthlyTotal' | 'monthlyCategory' | 'annualTotal'
 export type TransactionType = 'expense' | 'income' | 'transfer' | 'refund'
+
+/** Type selector shared by the add and edit transaction forms. */
+export const transactionTypeOptions: {
+  value: TransactionType
+  label: string
+}[] = [
+  { value: 'expense', label: '支出' },
+  { value: 'income', label: '收入' },
+  { value: 'refund', label: '退款' },
+  { value: 'transfer', label: '转账' }
+]
 export type BudgetStatus =
   'unconfigured' | 'healthy' | 'warning' | 'exhausted' | 'overspent'
 

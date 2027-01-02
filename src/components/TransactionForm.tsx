@@ -5,10 +5,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import CategoryGlyph from './CategoryGlyph'
 import type { CategoryKind } from '../lib/categories'
 import type { CategoryRow, TagRow } from '../lib/data'
-import type {
-  TransactionInput,
-  TransactionRecord,
-  TransactionType
+import {
+  transactionTypeOptions,
+  type TransactionInput,
+  type TransactionRecord,
+  type TransactionType
 } from '../lib/budget'
 import {
   MAX_TAGS_PER_TRANSACTION,
@@ -54,11 +55,6 @@ interface TransactionFormProps {
   onClose: () => void
 }
 
-interface TypeOption {
-  value: TransactionType
-  label: string
-}
-
 const kindForType = (type: TransactionType): CategoryKind =>
   type === 'income' ? 'income' : 'expense'
 
@@ -84,6 +80,37 @@ export default function TransactionForm({
   const dialogRef = useDialogA11y(() => {
     if (!busy) onClose()
   })
+  // iOS Safari/PWA: when the soft keyboard opens, visualViewport shrinks while
+  // the layout viewport (and a fixed 100dvh modal) stays full-height. Safari
+  // pans the visual viewport to reveal the amount input, pushing the sticky
+  // header (取消/记一笔/保存) off-screen. Size the modal to the visible visual
+  // viewport so both the header and the amount sheet stay on screen.
+  useEffect(() => {
+    const vv = window.visualViewport
+    const el = dialogRef.current
+    if (!vv || !el) return
+    const sync = () => {
+      const height = Math.max(0, Math.min(vv.height, window.innerHeight))
+      el.style.height = `${height}px`
+      el.style.top = `${Math.max(0, vv.offsetTop)}px`
+      el.style.bottom = 'auto'
+    }
+    const reset = () => {
+      el.style.height = ''
+      el.style.top = ''
+      el.style.bottom = ''
+    }
+    sync()
+    vv.addEventListener('resize', sync)
+    vv.addEventListener('scroll', sync)
+    window.addEventListener('orientationchange', sync)
+    return () => {
+      vv.removeEventListener('resize', sync)
+      vv.removeEventListener('scroll', sync)
+      window.removeEventListener('orientationchange', sync)
+      reset()
+    }
+  }, [dialogRef])
   const tree = useMemo(() => buildCategoryTree(categories), [categories])
   const [type, setType] = useState<TransactionType>(initial?.type ?? 'expense')
   const [amount, setAmount] = useState(
@@ -176,20 +203,6 @@ export default function TransactionForm({
       writePins(userId, householdId, pruned)
     }
   }, [pins, tree, userId, householdId])
-
-  const typeOptions = useMemo<TypeOption[]>(() => {
-    const list: TypeOption[] = [
-      { value: 'expense', label: '支出' },
-      { value: 'income', label: '收入' }
-    ]
-    if (initial?.type === 'refund') {
-      list.push({ value: 'refund', label: '退款' })
-    }
-    if (initial?.type === 'transfer') {
-      list.push({ value: 'transfer', label: '转账' })
-    }
-    return list
-  }, [initial?.type])
 
   const changeType = (next: TransactionType) => {
     setType(next)
@@ -335,7 +348,7 @@ export default function TransactionForm({
       <div className="modal-body edit-body">
         <div className="edit-scroll">
           <div className="segmented">
-            {typeOptions.map((option) => (
+            {transactionTypeOptions.map((option) => (
               <button
                 key={option.value}
                 className={type === option.value ? 'active' : ''}

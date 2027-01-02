@@ -82,17 +82,23 @@ export const readOutbox = (
   }
 }
 
+/**
+ * Persists the outbox. Returns false when storage is unavailable or the write
+ * fails (for example quota exceeded / private mode) so enqueue callers can
+ * surface 「离线记录保存失败」 instead of pretending the edit was queued.
+ */
 export const writeOutbox = (
   userId: string,
   ops: OutboxOp[],
   storage: Storage | null = defaultStorage()
-) => {
-  if (!storage) return
+): boolean => {
+  if (!storage) return false
   try {
     if (ops.length === 0) storage.removeItem(outboxKey(userId))
     else storage.setItem(outboxKey(userId), JSON.stringify(ops))
+    return true
   } catch {
-    // Storage full / private mode: the caller still sees the error from sync.
+    return false
   }
 }
 
@@ -129,7 +135,9 @@ export const enqueueOutbox = (
         (op.kind === 'create' || op.kind === 'update')
       ) {
         op.payload = input.payload
-        writeOutbox(userId, ops, storage)
+        if (!writeOutbox(userId, ops, storage)) {
+          throw new Error('离线记录保存失败，请检查浏览器存储空间后重试')
+        }
         return ops
       }
     }
@@ -141,7 +149,9 @@ export const enqueueOutbox = (
     createdAt: Date.now()
   }
   ops.push(op)
-  writeOutbox(userId, ops, storage)
+  if (!writeOutbox(userId, ops, storage)) {
+    throw new Error('离线记录保存失败，请检查浏览器存储空间后重试')
+  }
   return ops
 }
 

@@ -1199,6 +1199,7 @@ button.transaction-row.editable:active {
   flex-direction: column;
   padding-bottom: 0;
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 .edit-page .modal-header {

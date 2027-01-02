@@ -360,3 +360,83 @@ describe('CSV refund/transfer convention', () => {
     expect(archive.transactions[1].tags).toBeUndefined()
   })
 })
+
+describe('CSV amount parsing precision and bounds', () => {
+  it('parses signed yuan amounts with string math and skips bad rows', async () => {
+    const text =
+      'Date,Income Or Expenditure,Amount,Type,Remarks\r\n' +
+      '2026-12-01,Expenditure,19.99,Dining,float edge\r\n' +
+      '2026-12-02,Expenditure,-0.29,Dining,tiny refund\r\n' +
+      '2026-12-03,Income,"+1,234.56",Salary,signed grouped\r\n' +
+      '2026-12-04,Expenditure,10000000.00,Dining,over max\r\n' +
+      '2026-12-05,Expenditure,1.234,Dining,too many decimals\r\n' +
+      '2026-12-06,Expenditure,0.00,Dining,zero\r\n' +
+      '2026-12-07,Expenditure,abc,Dining,not a number\r\n' +
+      '2026-12-08,Expenditure,¥8.88,Dining,currency symbol\r\n'
+    const archive = await archiveFromCSVFiles([{ name: 'amounts.csv', text }])
+    expect(
+      archive.transactions.map((transaction: any) => [
+        transaction.type,
+        transaction.amountCents
+      ])
+    ).toEqual([
+      ['expense', 1999],
+      ['refund', 29],
+      ['income', 123456],
+      ['expense', 888]
+    ])
+  })
+
+  it('skips own CSV rows whose amount_cents is non-integer or out of range', async () => {
+    const text =
+      'id,occurred_at,occurred_on,type,amount_cents,category,note\r\n' +
+      't1,2026-12-01T12:00:00Z,2026-12-01,expense,1999,Dining,ok\r\n' +
+      't2,2026-12-02T12:00:00Z,2026-12-02,expense,1.5,Dining,decimal\r\n' +
+      't3,2026-12-03T12:00:00Z,2026-12-03,expense,9999999999,Dining,overflow\r\n' +
+      't4,2026-12-04T12:00:00Z,2026-12-04,expense,0,Dining,zero\r\n' +
+      't5,2026-12-05T12:00:00Z,2026-12-05,expense,999999999,Dining,max\r\n'
+    const archive = await archiveFromCSVFiles([{ name: 'own.csv', text }])
+    expect(
+      archive.transactions.map((transaction: any) => [
+        transaction.id,
+        transaction.amountCents
+      ])
+    ).toEqual([
+      ['t1', 1999],
+      ['t5', 999999999]
+    ])
+  })
+
+  it('skips own plan and budget rows with invalid or out-of-range amount_cents', async () => {
+    const plans =
+      'id,scope,category,amount_cents,effective_from,active\r\n' +
+      'p1,monthly_category,Dining,123456,2026-12-01,true\r\n' +
+      'p2,monthly_category,Dining,1e3,2026-12-01,true\r\n' +
+      'p3,monthly_category,Dining,1000000000,2026-12-01,true\r\n' +
+      'p4,monthly_total,,0,2026-12-01,true\r\n'
+    const planArchive = await archiveFromCSVFiles([
+      { name: 'plans.csv', text: plans }
+    ])
+    expect(
+      planArchive.plans.map((plan: any) => [plan.id, plan.amountCents])
+    ).toEqual([
+      ['p1', 123456],
+      ['p4', 0]
+    ])
+
+    const budgets =
+      'period_kind,period_start,period_end,budget_id,scope,category,amount_cents,source_plan_id\r\n' +
+      'monthly,2026-12-01,2027-01-01,b1,monthly_total,,500000,\r\n' +
+      'monthly,2026-12-01,2027-01-01,b2,monthly_total,,5000000000,\r\n' +
+      'monthly,2026-12-01,2027-01-01,b3,monthly_total,,abc,\r\n'
+    const budgetArchive = await archiveFromCSVFiles([
+      { name: 'budgets.csv', text: budgets }
+    ])
+    expect(
+      budgetArchive.periods[0].budgets.map((budget: any) => [
+        budget.id,
+        budget.amountCents
+      ])
+    ).toEqual([['b1', 500000]])
+  })
+})

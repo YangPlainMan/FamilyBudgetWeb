@@ -61,6 +61,7 @@ import {
   compareDates,
   isoDate,
   isoDateTime,
+  occurredAtForDate,
   parseLocalDate,
   todayLocal,
   type LocalDate
@@ -1485,10 +1486,7 @@ export const addTransaction = async (
 
   const today = todayLocal()
   const occurredAt =
-    options.occurredAt ??
-    (compareDates(input.occurredOn, today) === 0
-      ? isoDateTime(new Date())
-      : isoDateTime(new Date(`${isoDate(input.occurredOn)}T12:00:00`)))
+    options.occurredAt ?? occurredAtForDate(input.occurredOn, today)
   const clientId = options.clientId ?? newClientId()
 
   // Single atomic RPC: the transaction row and its tag links commit or roll
@@ -1865,104 +1863,13 @@ const validateBudgetCategory = (
   return row
 }
 
-const isLegacyBudgetLeaf = (
-  categories: CategoryRow[],
-  row: CategoryRow
-): boolean => {
-  if (!row.parent_id) return false
-  const parent = categories.find((category) => category.id === row.parent_id)
-  return Boolean(parent && isLegacyInternalName(parent.name))
-}
-
-/** Archived and legacy leaves are read-only: their plans/instances survive. */
-const isReadOnlyBudgetLeaf = (
-  categories: CategoryRow[],
-  row: CategoryRow
-): boolean => Boolean(row.archived_at) || isLegacyBudgetLeaf(categories, row)
-
-const isEditableBudgetLeaf = (
-  categories: CategoryRow[],
-  row: CategoryRow
-): boolean =>
-  row.kind === 'expense' &&
-  Boolean(row.parent_id) &&
-  !isReadOnlyBudgetLeaf(categories, row)
-
-const insertPlanRows = async (
-  householdId: string,
-  userId: string,
-  settings: BudgetCycleSettings,
-  monthlyTotalCents: number,
-  annualTotalCents: number,
-  categories: BudgetCategoryInput[],
-  allCategories: CategoryRow[],
-  editableLeafIds: string[]
-) => {
-  const today = todayLocal()
-  const monthly = monthlyPeriod(today, settings)
-  const annual = annualPeriod(today, settings)
-  for (const item of categories) {
-    validateBudgetCategory(allCategories, item.categoryId, householdId)
-  }
-
-  // Totals are replaced. Read-only legacy/archived category plans keep their
-  // active state, effective date, amount and current-period instances; only
-  // editable leaf plans are deactivated before the new snapshot is inserted.
-  const { error: deactivateTotalError } = await supabase
-    .from('budget_plans')
-    .update({ active: false })
-    .eq('household_id', householdId)
-    .eq('active', true)
-    .in('scope', [DB_SCOPE.monthlyTotal, DB_SCOPE.annualTotal])
-  if (deactivateTotalError) {
-    throw new Error(errorMessage(deactivateTotalError))
-  }
-
-  if (editableLeafIds.length > 0) {
-    const { error: deactivateCategoryError } = await supabase
-      .from('budget_plans')
-      .update({ active: false })
-      .eq('household_id', householdId)
-      .eq('active', true)
-      .eq('scope', DB_SCOPE.monthlyCategory)
-      .in('category_id', editableLeafIds)
-    if (deactivateCategoryError) {
-      throw new Error(errorMessage(deactivateCategoryError))
-    }
-  }
-
-  const rows: any[] = [
-    {
-      household_id: householdId,
-      scope: DB_SCOPE.monthlyTotal,
-      amount_cents: monthlyTotalCents,
-      effective_from: isoDate(monthly.end),
-      active: true,
-      created_by: userId
-    },
-    ...categories.map((item) => ({
-      household_id: householdId,
-      scope: DB_SCOPE.monthlyCategory,
-      category_id: item.categoryId,
-      amount_cents: item.cents,
-      effective_from: isoDate(monthly.end),
-      active: true,
-      created_by: userId
-    })),
-    {
-      household_id: householdId,
-      scope: DB_SCOPE.annualTotal,
-      amount_cents: annualTotalCents,
-      effective_from: isoDate(annual.end),
-      active: true,
-      created_by: userId
-    }
-  ]
-
-  const { error } = await supabase.from('budget_plans').insert(rows)
-  if (error) throw new Error(errorMessage(error))
-}
-
+/**
+ * Saves the whole budget in one database transaction (0025 save_budget_atomic):
+ * household cycle settings, budget_instances and budget_plans are committed
+ * together or rolled back together. The RPC recomputes monthly/annual periods
+ * from the same `anchor` using 0020's period helpers, so plan effective dates
+ * and instance periods can never drift apart.
+ */
 export const saveBudget = async (
   household: Household,
   userId: string,
@@ -1974,108 +1881,28 @@ export const saveBudget = async (
   allCategories: CategoryRow[],
   rolloverEnabled = true
 ): Promise<void> => {
-  const monthly = monthlyPeriod(anchor, settings)
-  const annual = annualPeriod(anchor, settings)
-
-  // Validate everything before the first write. Read-only legacy/archived
-  // entries are validated but excluded from insert/replace below.
-  const validated = categories.map((item) => ({
-    item,
-    row: validateBudgetCategory(allCategories, item.categoryId, household.id)
-  }))
-  const editable = validated
-    .filter(({ row }) => !isReadOnlyBudgetLeaf(allCategories, row))
-    .map(({ item }) => item)
-  // Delete/replace every editable leaf's current-period instance, not only the
-  // ones still carrying an amount, so clearing an input removes its budget.
-  const editableLeafIds = allCategories
-    .filter((row) => isEditableBudgetLeaf(allCategories, row))
-    .map((row) => row.id)
-
-  const { error: householdError } = await supabase
-    .from('households')
-    .update({
-      cycle_start_day: settings.monthlyStartDay,
-      annual_start_month: settings.annualStartMonth,
-      annual_start_day: settings.annualStartDay,
-      category_rollover_enabled: rolloverEnabled
-    })
-    .eq('id', household.id)
-  if (householdError) throw new Error(errorMessage(householdError))
-
-  const monthlyPeriodId = await ensurePeriod(household.id, 'monthly', monthly)
-  // Replace the total row and editable leaf rows only. Instances belonging to
-  // legacy/archived leaves are left untouched.
-  const { error: deleteMonthlyTotalError } = await supabase
-    .from('budget_instances')
-    .delete()
-    .eq('period_id', monthlyPeriodId)
-    .eq('scope', DB_SCOPE.monthlyTotal)
-  if (deleteMonthlyTotalError) {
-    throw new Error(errorMessage(deleteMonthlyTotalError))
+  // Fail fast with the same messages as before; the RPC repeats every check
+  // (including household membership and admin permission) server-side.
+  for (const item of categories) {
+    validateBudgetCategory(allCategories, item.categoryId, household.id)
   }
+  void userId
 
-  if (editableLeafIds.length > 0) {
-    const { error: deleteMonthlyCategoryError } = await supabase
-      .from('budget_instances')
-      .delete()
-      .eq('period_id', monthlyPeriodId)
-      .eq('scope', DB_SCOPE.monthlyCategory)
-      .in('category_id', editableLeafIds)
-    if (deleteMonthlyCategoryError) {
-      throw new Error(errorMessage(deleteMonthlyCategoryError))
-    }
-  }
-
-  const monthlyRows: any[] = [
-    {
-      period_id: monthlyPeriodId,
-      scope: DB_SCOPE.monthlyTotal,
-      amount_cents: monthlyTotalCents,
-      category_id: null,
-      source_plan_id: null
-    },
-    ...editable.map((item) => ({
-      period_id: monthlyPeriodId,
-      scope: DB_SCOPE.monthlyCategory,
+  const { error } = await supabase.rpc('save_budget_atomic', {
+    p_household_id: household.id,
+    p_cycle_start_day: settings.monthlyStartDay,
+    p_annual_start_month: settings.annualStartMonth,
+    p_annual_start_day: settings.annualStartDay,
+    p_anchor: isoDate(anchor),
+    p_monthly_total_cents: monthlyTotalCents,
+    p_annual_total_cents: annualTotalCents,
+    p_categories: categories.map((item) => ({
       category_id: item.categoryId,
-      amount_cents: item.cents,
-      source_plan_id: null
-    }))
-  ]
-  const { error: monthlyError } = await supabase
-    .from('budget_instances')
-    .insert(monthlyRows)
-  if (monthlyError) throw new Error(errorMessage(monthlyError))
-
-  const annualPeriodId = await ensurePeriod(household.id, 'annual', annual)
-  const { error: deleteAnnualError } = await supabase
-    .from('budget_instances')
-    .delete()
-    .eq('period_id', annualPeriodId)
-  if (deleteAnnualError) throw new Error(errorMessage(deleteAnnualError))
-
-  const { error: annualError } = await supabase
-    .from('budget_instances')
-    .insert({
-      period_id: annualPeriodId,
-      scope: DB_SCOPE.annualTotal,
-      amount_cents: annualTotalCents,
-      category_id: null,
-      source_plan_id: null
-    })
-  if (annualError) throw new Error(errorMessage(annualError))
-
-  await insertPlanRows(
-    household.id,
-    userId,
-    settings,
-    monthlyTotalCents,
-    annualTotalCents,
-    editable,
-    allCategories,
-    editableLeafIds
-  )
+      amount_cents: item.cents
+    })),
+    p_rollover_enabled: rolloverEnabled
+  })
+  if (error) throw new Error(errorMessage(error))
 }
 
 export interface ArchiveTagDefinition {
@@ -2356,15 +2183,21 @@ export const importArchive = async (
   const cache = new Map<string, ReturnType<typeof resolveImportCategory>>()
   let fallbacks = 0
 
-  const resolve = (name: string | null | undefined, kind: CategoryKind) => {
+  const resolve = (
+    name: string | null | undefined,
+    kind: CategoryKind,
+    allowArchived = true
+  ) => {
     const value = (name ?? '').trim()
-    const key = `${kind}:${value}`
+    const key = `${kind}:${allowArchived ? 'a' : 'n'}:${value}`
     const cached = cache.get(key)
     if (cached) {
       if (cached.fallback) fallbacks += 1
       return cached
     }
-    const resolution = resolveImportCategory(value, kind, tree)
+    const resolution = resolveImportCategory(value, kind, tree, {
+      allowArchived
+    })
     cache.set(key, resolution)
     if (resolution.fallback) fallbacks += 1
     if (!resolution.category) {
@@ -2402,7 +2235,8 @@ export const importArchive = async (
       transaction,
       resolution: resolve(
         transaction.category,
-        categoryKindForType(transaction.type)
+        categoryKindForType(transaction.type),
+        false
       )
     })
   )

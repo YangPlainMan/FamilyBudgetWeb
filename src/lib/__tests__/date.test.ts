@@ -4,6 +4,7 @@ import {
   isValidLocalDate,
   isoDate,
   moneyWithSign,
+  occurredAtForDate,
   parseDateInput,
   parseLocalDate
 } from '../date'
@@ -55,5 +56,19 @@ describe('date validation and parsing', () => {
     expect(moneyWithSign(3500)).toBe('¥35.00')
     expect(moneyWithSign(-50)).toBe('-¥0.50')
     expect(moneyWithSign(0)).toBe('¥0.00')
+  })
+})
+
+describe('occurredAtForDate', () => {
+  it('uses the actual instant for today and 12:00 UTC for other dates', () => {
+    const today = { year: 2027, month: 1, day: 1 }
+    const now = new Date('2027-01-01T03:04:05.678Z')
+    expect(occurredAtForDate(today, today, now)).toBe('2027-01-01T03:04:05Z')
+    expect(
+      occurredAtForDate({ year: 2026, month: 12, day: 5 }, today, now)
+    ).toBe('2026-12-05T12:00:00Z')
+    expect(
+      occurredAtForDate({ year: 2027, month: 1, day: 2 }, today, now)
+    ).toBe('2027-01-02T12:00:00Z')
   })
 })

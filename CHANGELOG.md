@@ -2,6 +2,54 @@
 
 > 每次更新都记录：**问题 / 原因 / 处理 / 验证 / 提交**，方便在 GitHub 上直接看懂改动逻辑。
 
+## 2027-01-01 · v1.0.6 记账与预算写入加固
+
+### 问题
+
+记账代码审查发现 8 个问题：保存预算分步写表无事务/乐观锁、流水 RPC 缺少分类一致
+校验、预算表直写可跨家庭挂分类、新建流水无法选择退款/转账、周期记账与手工记账
+`occurred_at` 时区口径不一致、CSV 金额使用浮点解析、离线队列写入失败被静默吞掉、
+保存预算周期与计划生效日所用日期不一致。
+
+### 处理
+
+- `0025_save_budget_atomic.sql`：新增 `save_budget_atomic` 安全定义 RPC，单事务内
+  校验所有者/管理员权限并锁定家庭行，完成周期设置、`budget_instances`、
+  `budget_plans` 替换；周期与计划生效日统一基于调用方 anchor；归档/历史分类的
+  计划和实例保持只读保留；`src/lib/data.ts` 的 `saveBudget` 改为调用该 RPC；
+- `0026_transaction_category_validation.sql`：更新 `_assert_valid_transaction_fields`，
+  校验分类 kind 与流水类型一致、必须是二级叶子且未归档，覆盖创建/更新/导入 RPC；
+- `0027_budget_category_guard.sql`：为 `budget_plans` / `budget_instances` 增加
+  BEFORE INSERT/UPDATE 触发器，校验分类属于同家庭且为支出二级叶子；
+- `0028_recurring_category_validation.sql`：周期记账 `materialize_recurring_occurrence`
+  生成流水前走 0026 分类校验，规则指向已归档/父分类时拒绝生成；SQL 测试同时覆盖
+  幂等重试、历史分类规则与 service_role 执行权限；
+- `src/lib/categoryTree.ts` / `src/lib/data.ts`：流水导入解析排除已归档叶子（回退到
+  其他支出/其他收入 并计入 fallback），fallback 目标也要求是活动叶子，预算导入仍保留归档分类；
+- `src/components/TransactionForm.tsx` / `src/lib/budget.ts`：新建与编辑流水都提供
+  支出 / 收入 / 退款 / 转账四个类型选项；
+- `src/lib/date.ts` / `src/App.tsx` / `src/lib/data.ts`：新增 `occurredAtForDate`，
+  非当天流水统一使用 UTC 正午 `12:00:00Z`，与 `materialize_recurring_occurrence` 一致；
+- `src/lib/csv.ts`：CSV 金额改为纯字符串解析并校验上限，非法/超限行跳过；
+- `src/lib/outbox.ts` / `src/App.tsx`：`writeOutbox` 返回失败状态，离线入队失败抛出
+  「离线记录保存失败」并保持乐观状态回滚（不提交本地更新）；
+- `supabase/tests/integrity_0025_test.sql`、`integrity_0026_test.sql`、
+  `integrity_0027_test.sql`、`integrity_0028_test.sql`：新增 SQL 回归测试并加入 `scripts/test-db.sh` 与 CI；
+- `scripts/test-db.sh`：支持 `TEST_DB_BACKEND=auto|local|docker`，本机有 PostgreSQL
+  二进制时直接起临时实例（无需 Docker）；
+- 同步更新 `docs/TESTING.md`、`docs/DATABASE.md`、`docs/DEVELOPMENT.md`、
+  `supabase/README.md` 与版本号 1.0.6。
+
+### 验证
+
+```text
+npm run check        -> 35 files / 181 tests passed
+npm run lint         -> 0 errors（仅既有 exhaustive-deps warnings）
+npm run format:check -> 通过
+npm run build        -> 成功
+npm run test:db      -> 0001–0028 + 12 组 SQL 测试全部通过（本机 PostgreSQL）
+```
+
 ## 2026-12-27 · v1.0.5 安全加固与稳定性修复
 
 ### 问题
@@ -22,7 +70,9 @@ CSV 导出公式注入、分类排序交换非原子、提醒脚本硬编码个�
 - `src/lib/csv.ts`：CSV 用户文本字段防公式注入；
 - `src/lib/data.ts`：`swapCategoryOrder` 改为调用原子 RPC；
 - `supabase/tests/security_hardening_test.sql`：新增 0021–0024 回归测试；
-- 同步更新相关文档、CI 工作流与既有 SQL 测试。
+- 同步更新相关文档、CI 工作流与既有 SQL 测试；
+- `src/components/TransactionForm.tsx` / `src/styles.css`：iOS Safari/PWA 弹出软键盘时按
+  `visualViewport` 同步弹窗高度与偏移，修复记账页顶部保存栏被顶出屏幕的问题。
 
 ### 验证
 

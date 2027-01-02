@@ -10,6 +10,7 @@ delete from public.push_subscriptions where household_id = 'c4444444-4444-4444-8
 delete from public.recurring_occurrences where household_id = 'c4444444-4444-4444-8444-444444444444';
 delete from public.recurring_rules where household_id = 'c4444444-4444-4444-8444-444444444444';
 delete from public.transactions where household_id = 'c4444444-4444-4444-8444-444444444444';
+delete from public.categories where household_id = 'c4444444-4444-4444-8444-444444444444' and parent_id is not null;
 delete from public.categories where household_id = 'c4444444-4444-4444-8444-444444444444';
 delete from public.households where id = 'c4444444-4444-4444-8444-444444444444';
 delete from auth.users where id in (
@@ -34,9 +35,19 @@ values ('c4444444-4444-4444-8444-444444444444', 'R14 Test',
 insert into public.categories
   (id, household_id, name, kind, display_name, icon, color, sort_order)
 values
+  ('d4444444-4444-4444-8444-444444444447', 'c4444444-4444-4444-8444-444444444444',
+   '房租测试组', 'expense', '房租测试组', '🏠', '#DDDDDD', 0),
+  ('d4444444-4444-4444-8444-444444444448', 'c4444444-4444-4444-8444-444444444444',
+   '工资测试组', 'income', '工资测试组', '💰', '#DDDDDD', 1);
+
+insert into public.categories
+  (id, household_id, parent_id, name, kind, display_name, icon, color, sort_order)
+values
   ('d4444444-4444-4444-8444-444444444445', 'c4444444-4444-4444-8444-444444444444',
+   'd4444444-4444-4444-8444-444444444447',
    '房租测试分类', 'expense', '房租测试分类', '🏠', '#DDDDDD', 0),
   ('d4444444-4444-4444-8444-444444444446', 'c4444444-4444-4444-8444-444444444444',
+   'd4444444-4444-4444-8444-444444444448',
    '工资测试分类', 'income', '工资测试分类', '💰', '#DDDDDD', 1);
 
 -- MARK: - Idempotent offline create (p_id)
@@ -96,6 +107,17 @@ begin
 
   select count(*) into v_count from public.transactions where id = v_tx_id;
   if v_count <> 1 then raise exception 'FAIL materialized transaction missing'; end if;
+
+  -- 0014 canonical timestamp: occurrence date at 12:00 UTC (same convention
+  -- as manual non-today entries via occurredAtForDate).
+  if not exists (
+    select 1 from public.transactions
+    where id = v_tx_id
+      and occurred_on = '2026-12-05'
+      and occurred_at = '2026-12-05T12:00:00Z'::timestamptz
+  ) then
+    raise exception 'FAIL materialized occurred_at not 12:00 UTC';
+  end if;
 
   select count(*) into v_count from public.recurring_occurrences
   where rule_id = 'e4444444-4444-4444-8444-444444444444'
@@ -194,6 +216,7 @@ delete from public.push_subscriptions where household_id = 'c4444444-4444-4444-8
 delete from public.recurring_occurrences where household_id = 'c4444444-4444-4444-8444-444444444444';
 delete from public.recurring_rules where household_id = 'c4444444-4444-4444-8444-444444444444';
 delete from public.transactions where household_id = 'c4444444-4444-4444-8444-444444444444';
+delete from public.categories where household_id = 'c4444444-4444-4444-8444-444444444444' and parent_id is not null;
 delete from public.categories where household_id = 'c4444444-4444-4444-8444-444444444444';
 delete from public.households where id = 'c4444444-4444-4444-8444-444444444444';
 delete from auth.users where id in (

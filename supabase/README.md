@@ -33,6 +33,10 @@
 0022_household_owner_immutable.sql     # 禁止修改 households.owner_id（触发器 + WITH CHECK）
 0023_revoke_direct_transaction_writes.sql # 撤销 authenticated 对 transactions/transaction_tags 的直接写权限
 0024_swap_category_order_rpc.sql       # 分类排序交换原子 RPC（swap_category_sort_order）
+0025_save_budget_atomic.sql            # 预算保存原子 RPC（save_budget_atomic，周期基于 anchor）
+0026_transaction_category_validation.sql # 流水 RPC 分类校验（类型/二级叶子/未归档）
+0027_budget_category_guard.sql         # budget_plans / budget_instances 分类归属触发器
+0028_recurring_category_validation.sql  # 周期记账生成流水走 0026 分类校验
 ```
 
 0001–0003 为项目初始基线 schema。**新环境按编号顺序执行即可重建整个数据库。**
@@ -55,18 +59,20 @@
 
 ## 自动化测试
 
-本地/CI 用临时 PostgreSQL 16 跑全部迁移 + SQL 测试（需要 Docker，服务器需
-`wal_level=logical`，脚本已带）：
+本地/CI 用临时 PostgreSQL 16 跑全部迁移 + SQL 测试（默认优先本机 `initdb`，
+否则使用 Docker `postgres:16`；`TEST_DB_BACKEND=auto|local|docker` 可强制选择，
+服务器需 `wal_level=logical`，脚本已带）：
 
 ```bash
 npm run test:db
 ```
 
 等价于：用 `supabase/tests/ci_bootstrap.sql` 创建角色/`auth.users`/`auth.uid()`/
-`supabase_realtime` publication → 依次执行 `migrations/0001`–`0024` →
+`supabase_realtime` publication → 依次执行 `migrations/0001`–`0028` →
 执行 `rls_test.sql`、`invite_rpc_test.sql`、`integrity_0012_test.sql`、
 `integrity_0014_test.sql`、`integrity_0015_test.sql`、`integrity_0016_test.sql`、
-`rollover_rpc_test.sql`、`security_hardening_test.sql`。
+`rollover_rpc_test.sql`、`security_hardening_test.sql`、`integrity_0025_test.sql`、
+`integrity_0026_test.sql`、`integrity_0027_test.sql`、`integrity_0028_test.sql`。
 
 也可以对真实 Supabase 项目手动跑（Management API）：
 
@@ -79,6 +85,10 @@ npm run test:db
 ./supabase/query.sh supabase/tests/integrity_0016_test.sql
 ./supabase/query.sh supabase/tests/rollover_rpc_test.sql
 ./supabase/query.sh supabase/tests/security_hardening_test.sql
+./supabase/query.sh supabase/tests/integrity_0025_test.sql
+./supabase/query.sh supabase/tests/integrity_0026_test.sql
+./supabase/query.sh supabase/tests/integrity_0027_test.sql
+./supabase/query.sh supabase/tests/integrity_0028_test.sql
 ```
 
 测试会创建临时用户/家庭并在结束时清理。**在正式库上运行前先确认没有冲突的
@@ -94,3 +104,6 @@ npm run test:db
 
 0012 是增量、幂等、单事务的：只新增列/触发器/函数/索引，不改写历史数据。
 执行后旧版前端仍可正常使用（旧客户端直接写表也受新触发器保护）。
+
+0025–0027 新增的预算保存 RPC、流水分类校验与预算分类触发器同样应**先于新前端
+部署**；新前端保存预算会调用 `save_budget_atomic`。

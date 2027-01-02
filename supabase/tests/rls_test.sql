@@ -8,6 +8,7 @@
 -- MARK: - Cleanup from a previous run
 
 delete from public.transactions where household_id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+delete from public.categories where household_id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' and parent_id is not null;
 delete from public.categories where household_id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 delete from public.households where id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 delete from auth.users where id in (
@@ -73,8 +74,14 @@ values ('11111111-2222-4333-8444-555555555555', 'eeeeeeee-eeee-4eee-8eee-eeeeeee
 insert into public.categories
   (id, household_id, name, kind, display_name, icon, color, sort_order)
 values
+  ('44444444-1111-4111-8111-111111111110', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+   '测试分类组', 'expense', '测试分类组', '📦', '#DDDDDD', 0);
+
+insert into public.categories
+  (id, household_id, parent_id, name, kind, display_name, icon, color, sort_order)
+values
   ('44444444-1111-4111-8111-111111111111', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-   '测试分类', 'expense', '测试分类', '📦', '#DDDDDD', 0);
+   '44444444-1111-4111-8111-111111111110', '测试分类', 'expense', '测试分类', '📦', '#DDDDDD', 0);
 
 -- 0023: authenticated writes go through RPCs only.
 do $$
@@ -242,6 +249,7 @@ reset role;
 select set_config('request.jwt.claims', '', false);
 
 delete from public.transactions where household_id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+delete from public.categories where household_id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' and parent_id is not null;
 delete from public.categories where household_id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 delete from public.households where id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 delete from auth.users where id in (

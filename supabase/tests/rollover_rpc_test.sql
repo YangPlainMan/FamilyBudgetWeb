@@ -45,6 +45,11 @@ delete from public.categories where household_id in (
   'c7777777-0000-4000-8000-000000000001',
   'c7777777-0000-4000-8000-000000000002',
   'c7777777-0000-4000-8000-000000000003'
+) and parent_id is not null;
+delete from public.categories where household_id in (
+  'c7777777-0000-4000-8000-000000000001',
+  'c7777777-0000-4000-8000-000000000002',
+  'c7777777-0000-4000-8000-000000000003'
 );
 delete from public.households where id in (
   'c7777777-0000-4000-8000-000000000001',
@@ -75,9 +80,16 @@ values
 insert into public.categories
   (id, household_id, name, kind, display_name, icon, color, sort_order)
 values
-  ('d7777777-0000-4000-8000-000000000001', 'c7777777-0000-4000-8000-000000000001', 'r20-standard', 'expense', 'R20 Standard', '🍚', '#DDDDDD', 0),
-  ('d7777777-0000-4000-8000-000000000002', 'c7777777-0000-4000-8000-000000000002', 'r20-cycle', 'expense', 'R20 Cycle', '🍚', '#DDDDDD', 1),
-  ('d7777777-0000-4000-8000-000000000003', 'c7777777-0000-4000-8000-000000000003', 'r20-activity', 'expense', 'R20 Activity', '🍚', '#DDDDDD', 2);
+  ('d7777777-0000-4000-8000-000000000011', 'c7777777-0000-4000-8000-000000000001', 'r20-standard-parent', 'expense', 'R20 Standard Group', '🍚', '#DDDDDD', 0),
+  ('d7777777-0000-4000-8000-000000000012', 'c7777777-0000-4000-8000-000000000002', 'r20-cycle-parent', 'expense', 'R20 Cycle Group', '🍚', '#DDDDDD', 1),
+  ('d7777777-0000-4000-8000-000000000013', 'c7777777-0000-4000-8000-000000000003', 'r20-activity-parent', 'expense', 'R20 Activity Group', '🍚', '#DDDDDD', 2);
+
+insert into public.categories
+  (id, household_id, parent_id, name, kind, display_name, icon, color, sort_order)
+values
+  ('d7777777-0000-4000-8000-000000000001', 'c7777777-0000-4000-8000-000000000001', 'd7777777-0000-4000-8000-000000000011', 'r20-standard', 'expense', 'R20 Standard', '🍚', '#DDDDDD', 0),
+  ('d7777777-0000-4000-8000-000000000002', 'c7777777-0000-4000-8000-000000000002', 'd7777777-0000-4000-8000-000000000012', 'r20-cycle', 'expense', 'R20 Cycle', '🍚', '#DDDDDD', 1),
+  ('d7777777-0000-4000-8000-000000000003', 'c7777777-0000-4000-8000-000000000003', 'd7777777-0000-4000-8000-000000000013', 'r20-activity', 'expense', 'R20 Activity', '🍚', '#DDDDDD', 2);
 
 insert into public.tags (id, household_id, name, emoji, color, created_by)
 values ('f7777777-0000-4000-8000-000000000003', 'c7777777-0000-4000-8000-000000000003', 'R20 活动', '🎉', '#F7C6C7', 'a7777777-0000-4000-8000-000000000001');

@@ -71,6 +71,45 @@ describe('import category name resolution', () => {
     expect(income.category?.display_name).toBe('其他收入')
   })
 
+  it('skips archived leaves when allowArchived is false (transaction import)', () => {
+    const archived = buildCategoryTree(
+      templateCategoryRows().map((row) =>
+        row.id === templateLeafId('home-cooking')
+          ? { ...row, archived_at: '2026-01-01T00:00:00Z' }
+          : row
+      )
+    )
+    // Budget import keeps resolving archived leaves so historical budgets survive.
+    expect(
+      resolveImportCategory('在家做饭', 'expense', archived)
+    ).toMatchObject({
+      category: { id: templateLeafId('home-cooking') },
+      fallback: false
+    })
+    const resolution = resolveImportCategory('在家做饭', 'expense', archived, {
+      allowArchived: false
+    })
+    expect(resolution.fallback).toBe(true)
+    expect(resolution.category?.id).toBe(templateLeafId('other-expense'))
+  })
+
+  it('returns null when the fallback leaf itself is archived', () => {
+    const archived = buildCategoryTree(
+      templateCategoryRows().map((row) =>
+        row.id === templateLeafId('other-expense')
+          ? { ...row, archived_at: '2026-01-01T00:00:00Z' }
+          : row
+      )
+    )
+    const resolution = resolveImportCategory(
+      '不存在的新分类',
+      'expense',
+      archived
+    )
+    expect(resolution.fallback).toBe(true)
+    expect(resolution.category).toBeNull()
+  })
+
   it('returns null (not a silent null insert) when the fallback leaf is missing', () => {
     const empty = buildCategoryTree([])
     const resolution = resolveImportCategory('任何分类', 'expense', empty)

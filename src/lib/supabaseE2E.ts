@@ -8,6 +8,8 @@
  */
 import type { Session } from '@supabase/auth-js'
 import { templateParents } from './categoryTemplate'
+import { annualPeriod, monthlyPeriod } from './budget'
+import { isoDate, parseLocalDate } from './date'
 
 type Row = Record<string, any>
 
@@ -469,6 +471,17 @@ const assertTransactionFields = (input: Row) => {
       row.id === input.category_id && row.household_id === input.household_id
   )
   if (!category) throw new Error('分类不存在或不属于当前家庭')
+  const expectedKind = input.type === 'income' ? 'income' : 'expense'
+  if (category.kind !== expectedKind) throw new Error('分类收支类型不一致')
+  if (category.archived_at) throw new Error('该分类已归档，不能用于新记录')
+  if (!category.parent_id) throw new Error('请选择二级分类')
+  const parent = tables.categories.find((row) => row.id === category.parent_id)
+  if (!parent) throw new Error('分类父级不存在')
+  if (parent.household_id !== input.household_id) {
+    throw new Error('分类父级属于其他家庭')
+  }
+  if (parent.kind !== expectedKind) throw new Error('分类父级类型不一致')
+  if (parent.parent_id) throw new Error('分类最多支持两层')
   return note
 }
 
@@ -719,6 +732,189 @@ const rpcHandlers: Record<string, (params: any) => any> = {
       plans: plans.length,
       periods: periods.length,
       budgets: budgetCount
+    }
+  },
+  save_budget_atomic: (p) => {
+    const userId = requireUser()
+    const household = tables.households.find(
+      (row) => row.id === p.p_household_id
+    )
+    if (!household) throw new Error('家庭不存在')
+    const isAdmin = tables.household_members.some(
+      (row) =>
+        row.household_id === p.p_household_id &&
+        row.user_id === userId &&
+        row.status === 'active' &&
+        ['owner', 'admin'].includes(row.role)
+    )
+    if (!isAdmin) throw new Error('只有家庭所有者/管理员可以修改家庭预算')
+
+    const settings = {
+      monthlyStartDay: Number(p.p_cycle_start_day),
+      annualStartMonth: Number(p.p_annual_start_month),
+      annualStartDay: Number(p.p_annual_start_day)
+    }
+    const anchor = parseLocalDate(String(p.p_anchor))
+    const monthly = monthlyPeriod(anchor, settings)
+    const annual = annualPeriod(anchor, settings)
+
+    const expenseLeaves = tables.categories.filter((row) => {
+      if (row.household_id !== p.p_household_id) return false
+      if (row.kind !== 'expense' || !row.parent_id) return false
+      const parent = tables.categories.find((c) => c.id === row.parent_id)
+      return Boolean(
+        parent &&
+        parent.household_id === p.p_household_id &&
+        parent.kind === 'expense' &&
+        !parent.parent_id
+      )
+    })
+    const editableLeaves = expenseLeaves.filter((row) => {
+      if (row.archived_at) return false
+      const parent = tables.categories.find((c) => c.id === row.parent_id)
+      return !String(parent?.name ?? '').startsWith('__system.legacy.')
+    })
+    const editableIds = new Set(editableLeaves.map((row) => row.id))
+    const categoriesInput = Array.isArray(p.p_categories) ? p.p_categories : []
+    let categorySum = 0
+    for (const item of categoriesInput) {
+      const leaf = expenseLeaves.find((row) => row.id === item.category_id)
+      if (!leaf) throw new Error('预算分类不存在或不是支出二级分类')
+      const cents = Number(item.amount_cents)
+      if (!Number.isInteger(cents) || cents < 0 || cents > 999999999) {
+        throw new Error('预算金额无效')
+      }
+      categorySum += cents
+    }
+    if (categorySum > Number(p.p_monthly_total_cents)) {
+      throw new Error('分类预算合计不能超过月度总预算')
+    }
+
+    household.cycle_start_day = settings.monthlyStartDay
+    household.annual_start_month = settings.annualStartMonth
+    household.annual_start_day = settings.annualStartDay
+    household.category_rollover_enabled = p.p_rollover_enabled !== false
+
+    const ensurePeriod = (kind: 'monthly' | 'annual', period: any) => {
+      const start = isoDate(period.start)
+      let row = tables.budget_periods.find(
+        (item) =>
+          item.household_id === p.p_household_id &&
+          item.kind === kind &&
+          item.start_date === start
+      )
+      if (row) {
+        row.end_date = isoDate(period.end)
+      } else {
+        row = normalizeRow('budget_periods', {
+          household_id: p.p_household_id,
+          kind,
+          start_date: start,
+          end_date: isoDate(period.end)
+        })
+        tables.budget_periods.push(row)
+      }
+      return row.id as string
+    }
+    const monthlyPeriodId = ensurePeriod('monthly', monthly)
+    const annualPeriodId = ensurePeriod('annual', annual)
+
+    tables.budget_instances = tables.budget_instances.filter((row) => {
+      if (row.period_id === annualPeriodId) return false
+      if (row.period_id !== monthlyPeriodId) return true
+      if (row.scope === 'monthly_total') return false
+      if (
+        row.scope === 'monthly_category' &&
+        editableIds.has(row.category_id)
+      ) {
+        return false
+      }
+      return true
+    })
+    tables.budget_instances.push(
+      normalizeRow('budget_instances', {
+        period_id: monthlyPeriodId,
+        scope: 'monthly_total',
+        category_id: null,
+        amount_cents: Number(p.p_monthly_total_cents),
+        source_plan_id: null
+      })
+    )
+    for (const item of categoriesInput) {
+      const category = tables.categories.find(
+        (row) => row.id === item.category_id
+      )
+      if (!category || !editableIds.has(category.id)) continue
+      tables.budget_instances.push(
+        normalizeRow('budget_instances', {
+          period_id: monthlyPeriodId,
+          scope: 'monthly_category',
+          category_id: category.id,
+          amount_cents: Number(item.amount_cents),
+          source_plan_id: null
+        })
+      )
+    }
+    tables.budget_instances.push(
+      normalizeRow('budget_instances', {
+        period_id: annualPeriodId,
+        scope: 'annual_total',
+        category_id: null,
+        amount_cents: Number(p.p_annual_total_cents),
+        source_plan_id: null
+      })
+    )
+
+    for (const plan of tables.budget_plans) {
+      if (plan.household_id !== p.p_household_id || !plan.active) continue
+      if (plan.scope === 'monthly_total' || plan.scope === 'annual_total') {
+        plan.active = false
+      } else if (
+        plan.scope === 'monthly_category' &&
+        editableIds.has(plan.category_id)
+      ) {
+        plan.active = false
+      }
+    }
+    const planRows: Row[] = [
+      {
+        household_id: p.p_household_id,
+        scope: 'monthly_total',
+        category_id: null,
+        amount_cents: Number(p.p_monthly_total_cents),
+        effective_from: isoDate(monthly.end),
+        active: true,
+        created_by: userId
+      },
+      ...categoriesInput
+        .filter((item: any) => editableIds.has(item.category_id))
+        .map((item: any) => ({
+          household_id: p.p_household_id,
+          scope: 'monthly_category',
+          category_id: item.category_id,
+          amount_cents: Number(item.amount_cents),
+          effective_from: isoDate(monthly.end),
+          active: true,
+          created_by: userId
+        })),
+      {
+        household_id: p.p_household_id,
+        scope: 'annual_total',
+        category_id: null,
+        amount_cents: Number(p.p_annual_total_cents),
+        effective_from: isoDate(annual.end),
+        active: true,
+        created_by: userId
+      }
+    ]
+    for (const row of planRows) {
+      tables.budget_plans.push(normalizeRow('budget_plans', row))
+    }
+    return {
+      monthlyPeriodId,
+      annualPeriodId,
+      plans: planRows.length,
+      instances: 3
     }
   },
   materialize_recurring_occurrence: (p) => {

@@ -306,11 +306,16 @@ export interface ImportCategoryResolution {
 export const resolveImportCategory = (
   stored: string,
   kind: CategoryKind,
-  tree: CategoryTree
+  tree: CategoryTree,
+  opts?: { allowArchived?: boolean }
 ): ImportCategoryResolution => {
+  const allowArchived = opts?.allowArchived !== false
   const value = stored.trim()
   const leaves = tree.leaves.filter(
-    (row) => row.kind === kind && !isSystemCategory(row)
+    (row) =>
+      row.kind === kind &&
+      !isSystemCategory(row) &&
+      (allowArchived || !isArchivedCategory(row))
   )
 
   if (value) {
@@ -355,6 +360,7 @@ export const resolveImportCategory = (
       (row) =>
         row.kind === kind &&
         row.name === value &&
+        (allowArchived || !isArchivedCategory(row)) &&
         (isLegacyInternalName(row.name) || isSystemCategory(row))
     )
     if (legacy) {
@@ -362,9 +368,16 @@ export const resolveImportCategory = (
     }
   }
 
+  // Fallback must be an active leaf: an archived 其他支出/其他收入 cannot be
+  // written by the transaction RPCs (0026), so returning it would only make
+  // the whole import fail server-side. Missing → null → clear early error.
   const fallback =
     tree.rows.find(
-      (row) => row.name === fallbackLeafName(kind) && row.kind === kind
+      (row) =>
+        row.name === fallbackLeafName(kind) &&
+        row.kind === kind &&
+        Boolean(row.parent_id) &&
+        !isArchivedCategory(row)
     ) ?? null
   return {
     category: fallback,

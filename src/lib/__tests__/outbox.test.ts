@@ -7,7 +7,8 @@ import {
   outboxCounts,
   readOutbox,
   removeOutboxOp,
-  updateOutboxOp
+  updateOutboxOp,
+  writeOutbox
 } from '../outbox'
 import { date } from './fixtures'
 
@@ -132,5 +133,46 @@ describe('offline outbox queue', () => {
     expect(isVersionConflictError({ message: '没有权限修改这笔流水' })).toBe(
       false
     )
+  })
+})
+
+describe('outbox storage failures', () => {
+  it('reports write failures instead of pretending the op was queued', () => {
+    const storage = memoryStorage()
+    const broken = {
+      ...storage,
+      setItem: () => {
+        throw new Error('QuotaExceededError')
+      }
+    } as Storage
+    expect(writeOutbox('u1', [], broken)).toBe(true)
+    expect(
+      writeOutbox(
+        'u1',
+        [
+          {
+            id: 'op1',
+            householdId: 'h1',
+            kind: 'create',
+            transactionId: 'tx1',
+            status: 'pending',
+            createdAt: 1
+          }
+        ],
+        broken
+      )
+    ).toBe(false)
+    expect(() =>
+      enqueueOutbox(
+        'u1',
+        { householdId: 'h1', kind: 'create', transactionId: 'tx1', payload },
+        broken
+      )
+    ).toThrow('离线记录保存失败')
+    expect(readOutbox('u1', broken)).toHaveLength(0)
+  })
+
+  it('returns false when no storage is available', () => {
+    expect(writeOutbox('u1', [], null)).toBe(false)
   })
 })
